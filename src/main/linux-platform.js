@@ -542,6 +542,11 @@ class LinuxPlatform {
     return path.join(configDir, 'autostart', 'tinta.desktop');
   }
 
+  getAutostartStatus() {
+    const desktopPath = this.getAutostartPath();
+    return { enabled: fs.existsSync(desktopPath), value: desktopPath };
+  }
+
   setAutostart(enabled) {
     const desktopPath = this.getAutostartPath();
     if (!enabled) {

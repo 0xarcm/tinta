@@ -71,6 +71,7 @@ let caps = null;
 let hotkeyStatus = { backend: 'none', status: 'Iniciando…', accelerator: null };
 let overlayTimer = null;
 let overlayDestroyTimer = null;
+let suggestionTimer = null;
 let overlayReady = false;
 let pendingOverlayPayload = null;
 let overlayPreview = false;
@@ -93,7 +94,9 @@ const OVERLAY_IDLE_DESTROY_MS = 15000;
 
 function destroyOverlayWindow() {
   clearTimeout(overlayDestroyTimer);
+  clearTimeout(suggestionTimer);
   overlayDestroyTimer = null;
+  suggestionTimer = null;
   overlayReady = false;
   pendingOverlayPayload = null;
   if (overlayWin && !overlayWin.isDestroyed()) {
@@ -161,8 +164,8 @@ function showMainWindow() {
   mainWin.focus();
 }
 
-const OVERLAY_W = 228;
-const OVERLAY_H = 56;
+const OVERLAY_W = 360;
+const OVERLAY_H = 104;
 const TITLEBAR_H = 48;
 
 function titleBarOverlayFor(theme) {
@@ -193,9 +196,9 @@ function updateOverlayPosition() {
     const display = screen.getDisplayNearestPoint(point) || screen.getPrimaryDisplay();
     const wa = display.workArea || display.bounds;
     const pos = core.normalizeOverlayPos(state.cfg.overlayPos);
-    const padY = 20;
     const x = wa.x + Math.round((wa.width - OVERLAY_W) / 2);
-    const y = pos === 'top-center' ? wa.y + padY : wa.y + wa.height - OVERLAY_H - padY;
+    // Account for the transparent inner shadow margin (.wrap padding) so the pill sits cleanly near screen edges.
+    const y = pos === 'top-center' ? wa.y + 4 : wa.y + wa.height - OVERLAY_H - 4;
 
     overlayWin.setBounds({
       x: Math.round(x),
@@ -206,13 +209,64 @@ function updateOverlayPosition() {
   } catch {}
 }
 
+function clearOverlaySuggestion() {
+  clearTimeout(suggestionTimer);
+  suggestionTimer = null;
+  if (overlayWin && !overlayWin.isDestroyed()) {
+    overlayWin.setIgnoreMouseEvents(true, { forward: false });
+    if (!overlayPreview && phase === 'idle') {
+      sendOverlay('tinta:overlay', { visible: false, phase: 'idle', pos: core.normalizeOverlayPos(state.cfg.overlayPos), theme: resolveTheme() });
+      overlayWin.hide();
+      scheduleOverlayDestroy();
+    }
+  }
+}
+
+function showOverlaySuggestion(cand, durationMs = 7000) {
+  if (!cand || !cand.from || !cand.to) return;
+  if (state.cfg.overlay === false || phase === 'rec' || phase === 'busy') return;
+  clearTimeout(overlayTimer);
+  clearTimeout(overlayDestroyTimer);
+  clearTimeout(suggestionTimer);
+  overlayDestroyTimer = null;
+  if (!overlayWin || overlayWin.isDestroyed()) {
+    createOverlayWindow();
+  }
+  const pos = core.normalizeOverlayPos(state.cfg.overlayPos);
+  const payload = {
+    phase: 'suggest',
+    cand: { from: cand.from, to: cand.to },
+    duration: durationMs,
+    visible: true,
+    pos,
+    theme: resolveTheme(),
+  };
+  if (overlayReady) sendOverlay('tinta:overlay', payload);
+  else pendingOverlayPayload = payload;
+  updateOverlayPosition();
+  if (!overlayWin.isVisible()) overlayWin.showInactive();
+  overlayWin.setAlwaysOnTop(true, 'screen-saver');
+  // Allow clicking Guardar / No without stealing keyboard focus from the user's app.
+  overlayWin.setIgnoreMouseEvents(false);
+  suggestionTimer = setTimeout(() => {
+    suggestionTimer = null;
+    if (pendingSuggestion && pendingSuggestion.from === cand.from && pendingSuggestion.to === cand.to) {
+      pendingSuggestion = null;
+      sendMain('tinta:dictSuggestion', null);
+    }
+    clearOverlaySuggestion();
+  }, durationMs);
+}
+
 function pushOverlay(extra = {}) {
   clearTimeout(overlayTimer);
   const show = overlayPreview || (state.cfg.overlay !== false && (phase !== 'idle' || extra.flash));
   const pos = core.normalizeOverlayPos(state.cfg.overlayPos);
   if (!show) {
+    if (pendingSuggestion && suggestionTimer) return;
     pendingOverlayPayload = null;
     if (overlayWin && !overlayWin.isDestroyed()) {
+      overlayWin.setIgnoreMouseEvents(true, { forward: false });
       sendOverlay('tinta:overlay', { visible: false, phase: 'idle', pos, theme: resolveTheme() });
       overlayWin.hide();
       scheduleOverlayDestroy();
@@ -220,6 +274,8 @@ function pushOverlay(extra = {}) {
     return;
   }
 
+  clearTimeout(suggestionTimer);
+  suggestionTimer = null;
   clearTimeout(overlayDestroyTimer);
   overlayDestroyTimer = null;
   if (!overlayWin || overlayWin.isDestroyed()) {
@@ -776,6 +832,7 @@ async function applyHotkeys() {
           pendingSuggestion = cand;
           addLog(`Corrección detectada tras pegar: "${cand.from}" -> "${cand.to}"`);
           sendMain('tinta:dictSuggestion', cand);
+          showOverlaySuggestion(cand, 7000);
         },
       }
     );
@@ -843,7 +900,10 @@ function createOverlayWindow() {
     width: OVERLAY_W,
     height: OVERLAY_H,
     frame: false,
+    thickFrame: false,
     transparent: true,
+    backgroundColor: '#00000000',
+    roundedCorners: false,
     resizable: false,
     movable: false,
     minimizable: false,
@@ -1041,18 +1101,27 @@ function setupIpc() {
   ipcMain.handle('dict:applySuggestion', (_, cand) => {
     const target = cand && cand.from && cand.to ? cand : pendingSuggestion;
     pendingSuggestion = null;
-    if (!target) return { ok: false, error: 'Sugerencia expirada.' };
+    sendMain('tinta:dictSuggestion', null);
+    if (!target) {
+      clearOverlaySuggestion();
+      return { ok: false, error: 'Sugerencia expirada.' };
+    }
     const merged = core.mergeAutoDictEntries(state.dict, [target]);
     const undoToken = `sug-${Date.now()}`;
     lastEditUndo = { token: undoToken, t: null, prevOut: '', prevWords: 0, prevDict: merged.previousDict };
     state.dict = merged.nextDict;
     state = store.saveState(state);
     sendMain('tinta:state', state);
+    addLog(`Diccionario actualizado: "${target.from}" -> "${target.to}"`);
+    clearOverlaySuggestion();
+    pushOverlay({ flash: true, flashPhase: 'idle', phase: 'idle', label: 'Guardado', duration: 1300 });
     return { ok: true, learned: [...merged.added, ...merged.updated], undoToken };
   });
 
   ipcMain.handle('dict:dismissSuggestion', () => {
     pendingSuggestion = null;
+    sendMain('tinta:dictSuggestion', null);
+    clearOverlaySuggestion();
     return true;
   });
 
@@ -1258,6 +1327,13 @@ app.whenReady().then(async () => {
   }
 
   await applyHotkeys();
+  // Keep OS autostart entry aligned with saved config when running the packaged app.
+  if (app.isPackaged && typeof platform.getAutostartStatus === 'function') {
+    const osAuto = platform.getAutostartStatus();
+    if (Boolean(state.cfg.autostart) !== Boolean(osAuto.enabled)) {
+      platform.setAutostart(Boolean(state.cfg.autostart));
+    }
+  }
   addLog(`Tinta v${app.getVersion()} listo · ${caps.session.type} (${caps.session.desktop}) · audio=${caps.audioBackend} · inyector=${caps.injector}`);
 
   // Pre-warm uinput virtual keyboard if available for instant <5ms paste latency
@@ -1272,6 +1348,7 @@ app.on('before-quit', () => {
   abortActiveNetwork();
   clearTimeout(overlayTimer);
   clearTimeout(overlayDestroyTimer);
+  clearTimeout(suggestionTimer);
   clearTimeout(testPasteTimer);
   screen.removeListener('display-metrics-changed', updateOverlayPosition);
   screen.removeListener('display-added', updateOverlayPosition);

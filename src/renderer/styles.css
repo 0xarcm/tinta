@@ -752,11 +752,12 @@ body.platform-win .top-nav {
 .style-card-io strong { color: var(--graphite); font-weight: 600; }
 .style-card-io { display: block; white-space: pre-wrap; }
 .groq-limits-panel {
-  margin-top: 14px;
-  padding: 9px 12px;
-  border-radius: 8px;
-  background: var(--surface);
-  border: 1px solid var(--hairline);
+  margin-top: 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--meta);
+  font-size: 12.5px;
   font-variant-numeric: tabular-nums;
 }
 .groq-limits-panel[hidden] { display: none; }

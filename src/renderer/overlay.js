@@ -6,6 +6,10 @@
   const stateIcon = document.getElementById('stateIcon');
   const timerEl = document.getElementById('timer');
   const lbl = document.getElementById('lbl');
+  const sugFrom = document.getElementById('sugFrom');
+  const sugTo = document.getElementById('sugTo');
+  const sugSave = document.getElementById('sugSave');
+  const sugSkip = document.getElementById('sugSkip');
   const bars = [...document.querySelectorAll('#bars i')];
   const weights = [0.38, 0.62, 0.84, 0.96, 1, 0.94, 0.8, 0.58, 0.36];
   const smoothed = new Array(bars.length).fill(0);
@@ -17,6 +21,7 @@
   };
 
   let currentPhase = 'idle';
+  let activeCand = null;
   let liveLevel = 0;
   let rafId = null;
   let lastDrawTs = 0;
@@ -118,13 +123,24 @@
     const prevPhase = currentPhase;
     currentPhase = data.phase || 'idle';
 
-    const visualKind = currentPhase === 'error'
-      ? 'error'
-      : (data.flash && currentPhase === 'idle')
-        ? 'done'
-        : currentPhase === 'idle'
+    const visualKind = currentPhase === 'suggest'
+      ? 'suggest'
+      : currentPhase === 'error'
+        ? 'error'
+        : (data.flash && currentPhase === 'idle')
           ? 'done'
-          : currentPhase;
+          : currentPhase === 'idle'
+            ? 'done'
+            : currentPhase;
+
+    if (visualKind === 'suggest' && data.cand && data.cand.from && data.cand.to) {
+      activeCand = { from: data.cand.from, to: data.cand.to };
+      if (sugFrom) sugFrom.textContent = activeCand.from;
+      if (sugTo) sugTo.textContent = activeCand.to;
+      pill.style.setProperty('--sug-dur', `${data.duration || 7000}ms`);
+    } else if (visualKind !== 'suggest') {
+      activeCand = null;
+    }
 
     if (currentPhase === 'rec') {
       if (data.recStartTs && data.recStartTs > 0) recStartTs = data.recStartTs;
@@ -136,10 +152,30 @@
       lastSecShown = -1;
     }
 
+    pill.classList.remove('is-counting');
     pill.className = `pill ${visualKind}${isVisible ? '' : ' hidden'}`;
+    if (visualKind === 'suggest' && isVisible) {
+      void pill.offsetWidth;
+      pill.classList.add('is-counting');
+    }
     if (stateIcon) stateIcon.innerHTML = ICONS[visualKind] || '';
     lbl.textContent = shortenLabel(visualKind, data.label);
     ensureLoop();
+  }
+
+  if (sugSave) {
+    sugSave.onclick = async () => {
+      if (!activeCand || !window.tinta) return;
+      const cand = activeCand;
+      activeCand = null;
+      await window.tinta.applyDictSuggestion(cand);
+    };
+  }
+  if (sugSkip) {
+    sugSkip.onclick = async () => {
+      activeCand = null;
+      if (window.tinta) await window.tinta.dismissDictSuggestion();
+    };
   }
 
   const unsubs = [];

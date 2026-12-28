@@ -252,6 +252,18 @@
     });
   }
 
+  function formatShortReset(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    const h = /(\d+)h/i.exec(s);
+    const m = /(\d+)m/i.exec(s);
+    const sec = /([\d.]+)s/i.exec(s);
+    if (h) return m ? `${h[1]}h ${m[1]}m` : `${h[1]}h`;
+    if (m) return `${m[1]}m`;
+    if (sec) return `${Math.max(1, Math.round(Number(sec[1])))}s`;
+    return s;
+  }
+
   function computeQuotaSummary(useEntries, nowTs) {
     const now = typeof nowTs === 'number' ? nowTs : Date.now();
     const list = Array.isArray(useEntries) ? useEntries : [];
@@ -289,6 +301,7 @@
     getMissingSetupReason,
     normalizeWakeWord,
     filterHistoryEntries,
+    formatShortReset,
     computeQuotaSummary,
   };
 });

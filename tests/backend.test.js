@@ -325,7 +325,34 @@ test('win-platform HOLD_PS preserves Spanish dead keys (ToUnicode 0x04), drops W
   assert.match(HOLD_PS, /evt\.Dispose\(\)/);
   assert.match(HOLD_PS, /GetAsyncKeyState\(0x11\)/);
   assert.match(HOLD_PS, /mciSendString\('close h'/);
+  assert.match(HOLD_PS, /OBS_DEBOUNCE_MS=1100/);
+  assert.match(HOLD_PS, /CheckObserveFlush\(\)/);
+  assert.match(HOLD_PS, /NextWaitMs\(\)/);
   assert.doesNotMatch(PASTE_PS, /Start-Sleep/);
+});
+
+test('WinPlatform autostart quotes path cleanly and avoids registering electron.exe in dev', () => {
+  const wp = new WinPlatform();
+  assert.equal(
+    wp.getAutostartCommand('C:\\Program Files\\Tinta\\Tinta.exe'),
+    '"C:\\Program Files\\Tinta\\Tinta.exe" --hidden'
+  );
+  assert.equal(wp.setAutostart(true, { execPath: 'C:\\tmp\\electron.exe' }), false);
+});
+
+test('overlay prevents rectangular window border clipping and supports interactive dict suggestion pill', () => {
+  const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'main.js'), 'utf8');
+  const overlayHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'overlay.html'), 'utf8');
+  const overlayJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'overlay.js'), 'utf8');
+  assert.match(mainSrc, /backgroundColor:\s*'#00000000'/);
+  assert.match(mainSrc, /thickFrame:\s*false/);
+  assert.match(mainSrc, /roundedCorners:\s*false/);
+  assert.match(mainSrc, /showOverlaySuggestion/);
+  assert.match(mainSrc, /setIgnoreMouseEvents\(false\)/);
+  assert.match(overlayHtml, /sug-from[\s\S]*?line-through/);
+  assert.match(overlayHtml, /padding:\s*26px 28px/);
+  assert.match(overlayJs, /applyDictSuggestion/);
+  assert.match(overlayJs, /dismissDictSuggestion/);
 });
 
 test('fetchWithTimeout aborts promptly when external signal fires', async () => {

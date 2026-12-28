@@ -120,3 +120,12 @@ test('computeQuotaSummary computes hourly and daily usage safely', () => {
   assert.ok(q.hourPct > 0 && q.hourPct < 100);
   assert.equal(core.computeQuotaSummary([], now).hasUsage, false);
 });
+
+test('formatShortReset condenses Groq duration strings cleanly', () => {
+  assert.equal(core.formatShortReset('9h36m0s'), '9h 36m');
+  assert.equal(core.formatShortReset('12h57m36s'), '12h 57m');
+  assert.equal(core.formatShortReset('1m20s'), '1m');
+  assert.equal(core.formatShortReset('5.415s'), '5s');
+  assert.equal(core.formatShortReset('0.2s'), '1s');
+  assert.equal(core.formatShortReset(''), '');
+});

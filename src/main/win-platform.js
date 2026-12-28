@@ -28,21 +28,42 @@ public static class KH {
  static HashSet<int> keys=new HashSet<int>(); static HashSet<int> down=new HashSet<int>(); static HashSet<int> swallowed=new HashSet<int>();
  static AutoResetEvent evt=new AutoResetEvent(false);
  static object gate=new object(); static Queue<bool> edges=new Queue<bool>(); static Queue<string> corrQ=new Queue<string>();
- static volatile bool obsOn=false; static int obsUntil=0; static int obsBs=0; static int obsMinBs=2; static int obsMaxBs=24; static bool obsTyping=false; static StringBuilder obsBuf=new StringBuilder();
+ static volatile bool obsOn=false; static int obsUntil=0; static int obsBs=0; static int obsMinBs=2; static int obsMaxBs=24; static bool obsTyping=false; static int obsLastType=0; const int OBS_DEBOUNCE_MS=1100; static StringBuilder obsBuf=new StringBuilder();
  public static volatile bool Active; public static volatile bool Ready; public static volatile bool Running=true; static int last=Environment.TickCount;
  public static int IdleMs(){ return unchecked(Environment.TickCount-last); }
  public static int ElapsedMs(int start){ return unchecked(Environment.TickCount-start); }
- public static void WaitEvent(int ms){ try{ if(Running) evt.WaitOne(ms); }catch(ObjectDisposedException){} }
+ public static int NextWaitMs(){
+  lock(gate){
+   if(obsOn && obsTyping && obsBuf.Length>=2){
+    int rem=OBS_DEBOUNCE_MS-unchecked(Environment.TickCount-obsLastType);
+    if(rem<=0) return 0;
+    return rem<500?rem:500;
+   }
+  }
+  return 500;
+ }
+ public static void WaitEvent(int ms){ if(ms<=0) return; try{ if(Running) evt.WaitOne(ms); }catch(ObjectDisposedException){} }
  public static bool TryDequeueEdge(out bool val){ lock(gate){ if(edges.Count>0){ val=edges.Dequeue(); return true; } } val=Active; return false; }
  public static bool TryDequeueCorrection(out string val){ lock(gate){ if(corrQ.Count>0){ val=corrQ.Dequeue(); return true; } } val=null; return false; }
+ public static void CheckObserveFlush(){
+  lock(gate){
+   if(!obsOn || !obsTyping || obsBuf.Length<2) return;
+   int now=Environment.TickCount;
+   if(unchecked(now-obsLastType)>=OBS_DEBOUNCE_MS || unchecked(now-obsUntil)>0){
+    corrQ.Enqueue(obsBuf.ToString());
+    obsOn=false; obsTyping=false; obsBs=0; obsBuf.Clear();
+    try{ evt.Set(); }catch(ObjectDisposedException){}
+   }
+  }
+ }
  public static void StartObserve(int durationMs, int wordLen){
   lock(gate){
    obsOn=(durationMs>0 && wordLen>=2);
    obsUntil=unchecked(Environment.TickCount+durationMs);
-   obsBs=0; obsMinBs=Math.Max(2,wordLen-2); obsMaxBs=wordLen+3; obsTyping=false; obsBuf.Clear();
+   obsBs=0; obsMinBs=Math.Max(2,wordLen-2); obsMaxBs=wordLen+3; obsTyping=false; obsLastType=0; obsBuf.Clear();
   }
  }
- public static void StopObserve(){ lock(gate){ obsOn=false; obsTyping=false; obsBs=0; obsBuf.Clear(); } }
+ public static void StopObserve(){ lock(gate){ obsOn=false; obsTyping=false; obsBs=0; obsLastType=0; obsBuf.Clear(); } }
  public static void Reset(){ lock(gate){ down.Clear(); swallowed.Clear(); edges.Clear(); Active=false; obsOn=false; } try{ evt.Set(); }catch(ObjectDisposedException){} }
  public static void Stop(){
   if(!Running) return;
@@ -57,16 +78,19 @@ public static class KH {
  static void HandleObserve(int vk, uint scan){
   lock(gate){
    if(!obsOn) return;
-   if(unchecked(Environment.TickCount-obsUntil)>0){ obsOn=false; obsBuf.Clear(); return; }
-   if(vk==0x1B||vk==0x09||((GetAsyncKeyState(0x11)&0x8000)!=0)||((GetAsyncKeyState(0x12)&0x8000)!=0)){ obsOn=false; obsBuf.Clear(); return; }
+   if(unchecked(Environment.TickCount-obsUntil)>0){
+    if(obsTyping && obsBuf.Length>=2){ corrQ.Enqueue(obsBuf.ToString()); try{ evt.Set(); }catch(ObjectDisposedException){} }
+    obsOn=false; obsTyping=false; obsBuf.Clear(); return;
+   }
+   if(vk==0x1B||((GetAsyncKeyState(0x11)&0x8000)!=0)||((GetAsyncKeyState(0x12)&0x8000)!=0)){ obsOn=false; obsTyping=false; obsBuf.Clear(); return; }
    if(vk==0x08){
-    if(obsTyping){ if(obsBuf.Length>0) obsBuf.Length--; else { obsTyping=false; obsBs++; } }
+    if(obsTyping){ if(obsBuf.Length>0){ obsBuf.Length--; obsLastType=Environment.TickCount; } else { obsTyping=false; obsBs++; } }
     else { obsBs++; if(obsBs>obsMaxBs){ obsOn=false; obsBuf.Clear(); } }
     return;
    }
-   if(vk==0x0D||vk==0x20){
-    if(obsTyping && obsBuf.Length>=2){ corrQ.Enqueue(obsBuf.ToString()); obsOn=false; obsBuf.Clear(); try{ evt.Set(); }catch(ObjectDisposedException){} }
-    else { obsOn=false; obsBuf.Clear(); }
+   if(vk==0x0D||vk==0x20||vk==0x09||(vk>=0x23&&vk<=0x28)){
+    if(obsTyping && obsBuf.Length>=2){ corrQ.Enqueue(obsBuf.ToString()); obsOn=false; obsTyping=false; obsBuf.Clear(); try{ evt.Set(); }catch(ObjectDisposedException){} }
+    else { obsOn=false; obsTyping=false; obsBuf.Clear(); }
     return;
    }
    if(IsMod(vk)) return;
@@ -83,11 +107,13 @@ public static class KH {
        char ch=sb[i];
        if(char.IsLetterOrDigit(ch)||ch=='-'||ch==(char)39){
         obsTyping=true;
+        obsLastType=Environment.TickCount;
         obsBuf.Append(ch);
-        if(obsBuf.Length>40){ obsOn=false; obsBuf.Clear(); return; }
+        try{ evt.Set(); }catch(ObjectDisposedException){}
+        if(obsBuf.Length>40){ obsOn=false; obsTyping=false; obsBuf.Clear(); return; }
        } else {
         if(obsTyping && obsBuf.Length>=2){ corrQ.Enqueue(obsBuf.ToString()); try{ evt.Set(); }catch(ObjectDisposedException){} }
-        obsOn=false; obsBuf.Clear(); return;
+        obsOn=false; obsTyping=false; obsBuf.Clear(); return;
        }
       }
      }
@@ -200,9 +226,10 @@ while([KH]::Running){
   }
   $prevA=$a
   if($hook){
+    [KH]::CheckObserveFlush()
     $corr=$null
     while([KH]::TryDequeueCorrection([ref]$corr)){ Write-Output ('CORRECTION|'+$corr) }
-    if(-not $hasEdge){ [KH]::WaitEvent(500) }
+    if(-not $hasEdge){ [KH]::WaitEvent([KH]::NextWaitMs()) }
   } else { Start-Sleep -Milliseconds 25 }
 }
 try{ [void][M.W]::mciSendString('stop h',$null,0,$z) }catch{}
@@ -495,13 +522,61 @@ class WinPlatform {
     }
   }
 
-  setAutostart(enabled) {
+  getAutostartCommand(execPath) {
+    const exe = String(execPath || process.execPath || '').trim();
+    return exe ? `"${exe}" --hidden` : '';
+  }
+
+  getAutostartStatus() {
     try {
-      const { app } = require('electron');
-      app.setLoginItemSettings({ openAtLogin: Boolean(enabled), args: ['--hidden'] });
-      return true;
+      const out = cp.execFileSync(
+        'reg.exe',
+        ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'Tinta'],
+        { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
+      );
+      const m = /^\s*Tinta\s+REG_SZ\s+(.+)$/m.exec(out);
+      return m ? { enabled: true, value: m[1].trim() } : { enabled: false, value: '' };
     } catch {
-      return false;
+      return { enabled: false, value: '' };
+    }
+  }
+
+  setAutostart(enabled, opts = {}) {
+    try {
+      let isPackaged = Boolean(opts.execPath);
+      let execPath = opts.execPath || process.execPath;
+      if (!opts.execPath) {
+        try {
+          const { app } = require('electron');
+          isPackaged = Boolean(app && app.isPackaged);
+          if (app && typeof app.setLoginItemSettings === 'function') {
+            // Clear any legacy Electron login-item entry so we never register duplicates.
+            try { app.setLoginItemSettings({ openAtLogin: false }); } catch {}
+          }
+        } catch {}
+      }
+      if (!enabled) {
+        cp.execFileSync(
+          'reg.exe',
+          ['delete', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'Tinta', '/f'],
+          { windowsHide: true, stdio: 'ignore' }
+        );
+        return true;
+      }
+      if (!isPackaged || /electron\.exe$/i.test(execPath)) {
+        this.onLog('autostart omitido en modo desarrollo (no se registra electron.exe)');
+        return false;
+      }
+      const cmd = this.getAutostartCommand(execPath);
+      cp.execFileSync(
+        'reg.exe',
+        ['add', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'Tinta', '/t', 'REG_SZ', '/d', cmd, '/f'],
+        { windowsHide: true, stdio: 'ignore' }
+      );
+      return true;
+    } catch (e) {
+      if (enabled) this.onLog(`autostart error: ${e.message}`);
+      return !enabled;
     }
   }
 

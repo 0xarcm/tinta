@@ -665,37 +665,25 @@
 
     const fmtReq = (s, tag) => {
       if (!s || s.remainingRequests === null || s.limitRequests === null) return '';
-      return `${tag} ${s.remainingRequests}/${s.limitRequests} req`;
+      return `${tag} ${s.remainingRequests}/${s.limitRequests}`;
     };
-    const fmtTok = (s) => {
-      if (!s || s.remainingTokens === null || s.limitTokens === null) return '';
-      return `${s.remainingTokens}/${s.limitTokens} tok`;
-    };
-    const fmtAudio = (s) => {
-      if (!s || s.remainingAudioSeconds === null || s.limitAudioSeconds === null) return '';
-      return `${Math.round(s.remainingAudioSeconds)}/${Math.round(s.limitAudioSeconds)} s`;
-    };
-    const limitParts = [fmtReq(sttSnap, 'Voz'), fmtAudio(sttSnap), fmtReq(llmSnap, 'IA'), fmtTok(llmSnap)].filter(Boolean);
+    const limitParts = [fmtReq(sttSnap, 'Voz'), fmtReq(llmSnap, 'IA')].filter(Boolean);
     const hasLimits = limitParts.length > 0;
+    const rawReset = (sttSnap && sttSnap.resetRequests) || (llmSnap && llmSnap.resetRequests) || '';
+    const resetShort = core.formatShortReset(rawReset);
 
     const showQuota = isGroq && (quota.hasUsage || hasLimits);
     $('#quotaBlock').hidden = !showQuota;
     if (showQuota) {
       if (hasLimits) {
-        const primary = llmSnap && llmSnap.limitRequests ? llmSnap : sttSnap;
-        const usedPct = primary && primary.limitRequests
-          ? Math.min(100, Math.max(0, ((primary.limitRequests - primary.remainingRequests) / primary.limitRequests) * 100))
-          : quota.hourPct;
-        $('#uhBar').style.width = `${usedPct}%`;
+        const pctOf = (s) => (s && s.limitRequests ? Math.min(100, Math.max(0, ((s.limitRequests - s.remainingRequests) / s.limitRequests) * 100)) : 0);
+        $('#uhBar').style.width = `${Math.max(pctOf(sttSnap), pctOf(llmSnap))}%`;
         $('#uhTxt').textContent = limitParts.join(' · ');
-        const resetTxt = (sttSnap && sttSnap.resetRequests) || (llmSnap && llmSnap.resetRequests) || '';
-        $('#udTxt').textContent = resetTxt
-          ? `Reset ${resetTxt} · ${Math.round(quota.daySecs)} s hoy`
-          : `${Math.round(quota.daySecs)} s dictados hoy`;
+        $('#udTxt').textContent = resetShort ? `Reset ${resetShort}` : `${Math.round(quota.daySecs)} s hoy`;
       } else {
         $('#uhBar').style.width = `${quota.hourPct}%`;
-        $('#uhTxt').textContent = `${Math.round(quota.hourSecs)} s / 120 min esta hora`;
-        $('#udTxt').textContent = `${Math.round(quota.daySecs)} s / 480 min hoy`;
+        $('#uhTxt').textContent = `${Math.round(quota.daySecs)} s hoy`;
+        $('#udTxt').textContent = '';
       }
     }
 
@@ -704,15 +692,16 @@
     if (setPanel && setTxt) {
       if (!isGroq) {
         setPanel.hidden = true;
-      } else if (hasLimits || quota.hasUsage) {
-        const details = [...limitParts];
-        if (llmSnap && llmSnap.resetTokens) details.push(`reset tok ${llmSnap.resetTokens}`);
-        if (sttSnap && sttSnap.resetRequests) details.push(`reset voz ${sttSnap.resetRequests}`);
-        details.push(`${Math.round(quota.daySecs)} s dictados hoy`);
-        setTxt.textContent = `Uso real Groq: ${details.join(' · ')}`;
+      } else if (hasLimits) {
+        const parts = [...limitParts];
+        if (resetShort) parts.push(`Reset ${resetShort}`);
+        setTxt.textContent = parts.join(' · ');
+        setPanel.hidden = false;
+      } else if (quota.hasUsage) {
+        setTxt.textContent = `${Math.round(quota.daySecs)} s dictados hoy`;
         setPanel.hidden = false;
       } else {
-        setTxt.textContent = 'Sin datos aún: se actualizará tras tu primer dictado con Groq.';
+        setTxt.textContent = 'Sin uso registrado aún.';
         setPanel.hidden = false;
       }
     }
@@ -1489,8 +1478,7 @@
   unsubs.push(api.onLog((entry) => { logs.unshift(entry); if (logs.length > 120) logs.length = 120; renderLogs(); }));
   unsubs.push(api.onToast(({ message }) => showToast(message)));
   unsubs.push(api.onDictSuggestion((cand) => {
-    if (!cand || !cand.from || !cand.to) return;
-    pendingSuggestion = cand;
+    pendingSuggestion = (cand && cand.from && cand.to) ? cand : null;
     renderSuggestionBanner();
   }));
   unsubs.push(api.onWebAudioCmd(async (cmd) => {
