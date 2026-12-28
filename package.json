@@ -1,0 +1,53 @@
+{
+  "name": "tinta",
+  "productName": "Tinta",
+  "version": "1.0.0",
+  "description": "Del habla al papel, en castellano. Dictado por voz para Windows y Linux.",
+  "main": "src/main/main.js",
+  "author": "marcg1742",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/marcg1742/tinta.git"
+  },
+  "homepage": "https://github.com/marcg1742/tinta",
+  "bugs": {
+    "url": "https://github.com/marcg1742/tinta/issues"
+  },
+  "scripts": {
+    "build:helper": "bash scripts/build-helper.sh",
+    "build:icons": "python3 scripts/generate-icons.py",
+    "build:appimage": "bash scripts/build-appimage.sh",
+    "dist:win": "electron-builder --win nsis zip --x64",
+    "start": "electron .",
+    "test": "node --test tests/*.test.js"
+  },
+  "build": {
+    "appId": "app.tinta.desktop",
+    "productName": "Tinta",
+    "files": [
+      "package.json",
+      "src/**/*"
+    ],
+    "directories": {
+      "buildResources": "src/assets",
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "zip", "arch": ["x64"] }
+      ],
+      "icon": "src/assets/icon.ico",
+      "signAndEditExecutable": true
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  }
+}

@@ -1,0 +1,147 @@
+'use strict';
+
+(function () {
+  const wrap = document.getElementById('wrap');
+  const pill = document.getElementById('pill');
+  const stateIcon = document.getElementById('stateIcon');
+  const timerEl = document.getElementById('timer');
+  const lbl = document.getElementById('lbl');
+  const bars = [...document.querySelectorAll('#bars i')];
+  const weights = [0.38, 0.62, 0.84, 0.96, 1, 0.94, 0.8, 0.58, 0.36];
+  const smoothed = new Array(bars.length).fill(0);
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  const ICONS = {
+    done: '<path d="M3.5 8.5 6.6 11.6 12.5 4.8"/>',
+    error: '<circle cx="8" cy="8" r="6"/><path d="M8 5v3.6M8 11.2h.01"/>',
+  };
+
+  let currentPhase = 'idle';
+  let liveLevel = 0;
+  let rafId = null;
+  let isVisible = false;
+  let recStartTs = 0;
+  let lastSecShown = -1;
+
+  function formatElapsed(ms) {
+    const total = Math.max(0, Math.floor(ms / 1000));
+    const mins = Math.floor(total / 60);
+    const secs = total % 60;
+    return `${mins}:${String(secs).padStart(2, '0')}`;
+  }
+
+  function renderBarsStatic() {
+    bars.forEach((el, idx) => {
+      const h = currentPhase === 'rec' ? Math.round(3 + weights[idx] * 6) : 3;
+      el.style.height = `${h}px`;
+    });
+  }
+
+  function updateTimer(nowMs) {
+    if (!timerEl || currentPhase !== 'rec') return;
+    const base = recStartTs > 0 ? recStartTs : nowMs;
+    const sec = Math.max(0, Math.floor((nowMs - base) / 1000));
+    if (sec !== lastSecShown) {
+      lastSecShown = sec;
+      timerEl.textContent = formatElapsed(nowMs - base);
+    }
+  }
+
+  function stopLoop() {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  }
+
+  function tick(ts) {
+    rafId = null;
+    if (!isVisible || currentPhase !== 'rec' || reducedMotion.matches) {
+      renderBarsStatic();
+      return;
+    }
+    const nowMs = Date.now();
+    updateTimer(nowMs);
+
+    // Subtle breathing floor only so live capture feels responsive during short pauses,
+    // combined with exponential easing on actual mic level.
+    const floor = 0.14 + 0.08 * Math.sin(ts / 260);
+    const targetPeak = Math.max(floor, liveLevel);
+
+    for (let i = 0; i < bars.length; i++) {
+      const wave = 0.8 + 0.2 * Math.sin(ts / 140 + i * 0.72);
+      const goal = Math.min(1, targetPeak * weights[i] * wave);
+      const rate = goal > smoothed[i] ? 0.45 : 0.18;
+      smoothed[i] += (goal - smoothed[i]) * rate;
+      bars[i].style.height = `${Math.round(3 + smoothed[i] * 16)}px`;
+    }
+    liveLevel *= 0.84;
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function ensureLoop() {
+    if (isVisible && currentPhase === 'rec' && !reducedMotion.matches) {
+      if (rafId === null) rafId = requestAnimationFrame(tick);
+    } else {
+      stopLoop();
+      liveLevel = 0;
+      smoothed.fill(0);
+      renderBarsStatic();
+    }
+  }
+
+  function applyPosition(pos) {
+    if (!wrap) return;
+    const isTop = String(pos || '').startsWith('top');
+    wrap.className = 'wrap ' + (isTop ? 'align-top' : 'align-bottom');
+  }
+
+  function shortenLabel(kind, raw) {
+    const s = String(raw || '').trim();
+    if (kind === 'busy') return s || 'Puliendo';
+    if (kind === 'done') return s && s.length <= 14 ? s : 'Pegado';
+    if (kind === 'error') return (s || 'Error').slice(0, 26);
+    return s;
+  }
+
+  function applyOverlayState(data) {
+    if (!data) return;
+    document.body.classList.toggle('dark', data.theme === 'dark');
+    applyPosition(data.pos);
+    isVisible = typeof data.visible === 'boolean' ? data.visible : true;
+    const prevPhase = currentPhase;
+    currentPhase = data.phase || 'idle';
+
+    const visualKind = currentPhase === 'error'
+      ? 'error'
+      : (data.flash && currentPhase === 'idle')
+        ? 'done'
+        : currentPhase === 'idle'
+          ? 'done'
+          : currentPhase;
+
+    if (currentPhase === 'rec') {
+      if (data.recStartTs && data.recStartTs > 0) recStartTs = data.recStartTs;
+      else if (prevPhase !== 'rec') recStartTs = Date.now();
+      lastSecShown = -1;
+      updateTimer(Date.now());
+    } else {
+      recStartTs = 0;
+      lastSecShown = -1;
+    }
+
+    pill.className = `pill ${visualKind}${isVisible ? '' : ' hidden'}`;
+    if (stateIcon) stateIcon.innerHTML = ICONS[visualKind] || '';
+    lbl.textContent = shortenLabel(visualKind, data.label);
+    ensureLoop();
+  }
+
+  if (window.tinta) {
+    window.tinta.onLevel((lv) => {
+      const n = Math.max(0, Math.min(1, Number(lv) || 0));
+      if (n > liveLevel) liveLevel = n;
+    });
+    window.tinta.onOverlayUpdate(applyOverlayState);
+  }
+  reducedMotion.addEventListener?.('change', ensureLoop);
+})();

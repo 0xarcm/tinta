@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'none';">
+<title>Tinta</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip-link" href="#mainContent">Saltar al contenido principal</a>
+
+<div class="app">
+  <header class="top-nav">
+    <div class="nav-left">
+      <a class="brand" href="#inicio" id="brandLink" aria-label="Tinta, ir a Inicio">
+        <img src="../assets/icon-64.png" width="22" height="22" alt="">
+        <span>Tinta</span>
+      </a>
+      <nav class="nav-links" id="nav" aria-label="Navegación principal">
+        <button type="button" class="nav-link" data-v="home" aria-current="page">Inicio</button>
+        <button type="button" class="nav-link" data-v="styles">Estilos</button>
+        <button type="button" class="nav-link" data-v="history">Historial</button>
+        <button type="button" class="nav-link" data-v="settings">Ajustes</button>
+      </nav>
+    </div>
+
+    <div class="nav-right">
+      <span class="save-indicator" id="saveIndicator" role="status" aria-live="polite"></span>
+      <span class="status-pill" id="topStatus" data-phase="idle" role="status" aria-live="polite" hidden>
+        <span class="status-mark" id="engMark" aria-hidden="true"></span>
+        <span id="engLbl"></span>
+      </span>
+      <button type="button" class="btn-icon" id="btnShortcuts" aria-label="Ver atajos de teclado" title="Atajos de teclado (?)">
+        <span class="kbd-icon" aria-hidden="true">?</span>
+      </button>
+      <button type="button" class="btn-icon" id="btnTheme" aria-label="Cambiar a tema oscuro" title="Cambiar tema">
+        <svg id="themeIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>
+        </svg>
+      </button>
+      <button type="button" class="btn-icon mobile-menu-btn" id="btnMobileMenu" aria-label="Abrir menú" aria-expanded="false" aria-controls="mobileDrawer">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="main-scroll" id="mainContent" tabindex="-1">
+    <div class="page">
+      <div id="banner" role="status" aria-live="polite"></div>
+      <div id="suggestionBanner" role="status" aria-live="polite"></div>
+
+      <!-- Inicio: compacto, sobrio y útil sin hacer scroll en 960x640 -->
+      <section class="view on" id="v-home" aria-labelledby="homeTitle">
+        <div class="home-shell" id="heroCard" data-phase="idle">
+          <h1 class="sr-only" id="homeTitle" tabindex="-1">Inicio</h1>
+
+          <div class="phase-banner" id="phaseBadge" data-phase="idle" role="status" aria-live="polite" hidden>
+            <span class="phase-glyph" aria-hidden="true"></span>
+            <span id="phaseLabelText"></span>
+            <span class="phase-timer" id="recTimer"></span>
+            <button type="button" class="btn btn-outline btn-xs" id="btnCancelRec" hidden>Cancelar</button>
+          </div>
+
+          <div class="error-inline" id="homeError" role="alert" hidden>
+            <div class="error-inline-copy">
+              <svg class="err-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"/><path d="M12 8v4.5M12 16.2h.01"/>
+              </svg>
+              <div>
+                <strong id="homeErrorTitle">No se pudo completar el dictado</strong>
+                <p id="homeErrorDetail"></p>
+              </div>
+            </div>
+            <div class="error-inline-acts">
+              <button type="button" class="btn btn-secondary btn-sm" id="btnErrAction">Abrir ajustes</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btnErrDismiss">Descartar</button>
+            </div>
+          </div>
+
+          <div class="home-bar">
+            <div class="home-bar-main">
+              <button type="button" class="btn btn-primary" id="talkBtn">
+                <span class="btn-spinner" id="talkSpinner" aria-hidden="true" hidden></span>
+                <span id="talkLbl">Dictar</span>
+              </button>
+              <button type="button" class="kbd-combo-btn" id="homeKeyBtn" title="Pulsa para cambiar el atajo global" aria-label="Cambiar atajo global de dictado"></button>
+            </div>
+
+            <div class="segmented" id="homeChips" role="group" aria-label="Estilo rápido"></div>
+          </div>
+
+          <div class="home-subrow">
+            <span class="home-hint" id="homeKeyHint">Doble toque para manos libres · Esc cancela</span>
+            <label class="model-inline" for="homeCleanup">
+              <span class="sr-only">Modelo de limpieza</span>
+              <select id="homeCleanup" class="select-quiet" aria-label="Modelo de limpieza"></select>
+            </label>
+          </div>
+
+          <div class="inline-wrap" id="homeKeyActions" hidden>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnUseCtrlSpace">Usar Ctrl + Espacio</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btnCopyInputCmd" data-os="linux">Copiar permiso input</button>
+          </div>
+
+          <section class="latest-block" aria-labelledby="latestHeading">
+            <div class="section-head compact-head">
+              <h2 class="section-kicker" id="latestHeading">Último dictado</h2>
+              <button type="button" class="text-link" id="btnGoStyles">Diccionario y estilos</button>
+            </div>
+            <div id="latestCard"></div>
+          </section>
+
+          <section class="recent-block" id="recentSection" aria-labelledby="recentHeading" hidden>
+            <div class="section-head compact-head">
+              <h2 class="section-kicker" id="recentHeading">Recientes</h2>
+              <button type="button" class="text-link" id="goHistory">Ver historial</button>
+            </div>
+            <div class="rows-list compact-rows" id="recentList"></div>
+          </section>
+
+          <div class="quota-line" id="quotaBlock" hidden>
+            <span class="quota-title">Groq</span>
+            <span id="uhTxt">0 s / 120 min</span>
+            <div class="quota-bar-mini" aria-hidden="true"><i id="uhBar"></i></div>
+            <span id="udTxt">0 s / 480 min hoy</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Estilos y palabras -->
+      <section class="view" id="v-styles" aria-labelledby="stylesTitle">
+        <div class="section-head">
+          <div>
+            <h1 class="heading-l" id="stylesTitle" tabindex="-1">Estilos y palabras</h1>
+            <p class="section-intro">Define el tono del texto final y enseña a Tinta nombres propios o frases rápidas.</p>
+          </div>
+        </div>
+
+        <div class="section-block">
+          <div class="styles-grid" id="modesGrid"></div>
+        </div>
+
+        <div class="card">
+          <h2>Preferencias de redacción</h2>
+          <div class="grid-2">
+            <div class="field">
+              <label for="variant">Variante del idioma</label>
+              <select id="variant">
+                <option value="es-ES">Castellano de España</option>
+                <option value="es-LATAM">Español neutro / Latinoamérica</option>
+                <option value="other">Otro idioma</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="treatment">Tratamiento por defecto</label>
+              <select id="treatment">
+                <option value="auto">Según contexto</option>
+                <option value="tu">Tú (cercano)</option>
+                <option value="usted">Usted (formal)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="quotes">Estilo de comillas</label>
+              <select id="quotes">
+                <option value="guillemets">Comillas latinas « »</option>
+                <option value="straight">Comillas rectas " "</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="wake">Palabra de activación (Modo Comandos)</label>
+              <input id="wake" type="text" placeholder="Tinta">
+              <small>Di «Oye <span id="wakePreview">Tinta</span>, hazlo más formal» o «<span id="wakePreview2">Tinta</span>, resúmelo».</small>
+            </div>
+            <div class="field span-2">
+              <label for="customTxt">Instrucciones para estilo Personalizado</label>
+              <textarea id="customTxt" rows="3" placeholder="Escribe en frases cortas, tono directo y claro."></textarea>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Diccionario personal</h2>
+            <button type="button" class="btn btn-secondary btn-sm" id="importDict">Importar JSON</button>
+          </div>
+          <p class="caption-block">También se alimenta automáticamente al editar un dictado y confirmar con Enter.</p>
+          <form class="add-form" id="dictForm">
+            <input id="dFrom" type="text" placeholder="Oído como (ej. ene ocho ene)" aria-label="Texto oído" required>
+            <input id="dTo" type="text" placeholder="Escribir como (ej. n8n)" aria-label="Texto correcto" required>
+            <button class="btn btn-primary btn-sm" type="submit">Añadir</button>
+          </form>
+          <div class="pair-list" id="dictRows"></div>
+        </div>
+
+        <div class="card">
+          <h2>Atajos de texto</h2>
+          <p class="caption-block">Variables disponibles: <code>{{fecha}}</code>, <code>{{fecha_corta}}</code>, <code>{{hora}}</code>, <code>{{portapapeles}}</code>.</p>
+          <form class="add-form" id="snipForm">
+            <input id="sTrig" type="text" placeholder="Frase activadora (ej. mi calendario)" aria-label="Frase activadora" required>
+            <input id="sText" type="text" placeholder="Texto que se inserta..." aria-label="Texto expandido" required>
+            <button class="btn btn-primary btn-sm" type="submit">Añadir</button>
+          </form>
+          <div class="pair-list" id="snipRows"></div>
+
+          <details class="fold">
+            <summary>Probador local sin gastar cuota</summary>
+            <div class="fold-body">
+              <div class="grid-2">
+                <div class="field">
+                  <label for="testIn">Frase dictada</label>
+                  <textarea id="testIn" rows="3">Oye Tinta, hazlo más formal</textarea>
+                </div>
+                <div class="field">
+                  <label for="testOut">Resultado local (sin IA)</label>
+                  <textarea id="testOut" rows="3" readonly></textarea>
+                </div>
+              </div>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <!-- Historial -->
+      <section class="view" id="v-history" aria-labelledby="histTitle">
+        <div class="section-head">
+          <div>
+            <h1 class="heading-l" id="histTitle" tabindex="-1">Historial</h1>
+            <p class="section-intro">Búsqueda sin tildes. Edita cualquier frase con Enter para aprender correcciones en el diccionario.</p>
+          </div>
+          <div class="dict-acts">
+            <button type="button" class="btn btn-secondary btn-sm" id="expJson">JSON</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="expCsv">CSV</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="expTxt">TXT</button>
+            <button type="button" class="btn btn-outline btn-sm" id="clearHist">Vaciar</button>
+          </div>
+        </div>
+        <div class="grid-2 filter-bar">
+          <div class="search-wrap">
+            <input id="histQuery" type="search" placeholder="Buscar (camion encuentra camión)" aria-label="Buscar en historial">
+            <button type="button" class="btn btn-secondary btn-sm search-clear" id="btnClearHistSearch" hidden>Limpiar</button>
+          </div>
+          <select id="histFilter" aria-label="Filtrar por estilo">
+            <option value="all">Todos los estilos</option>
+          </select>
+        </div>
+        <div class="rows-list" id="histList"></div>
+      </section>
+
+      <!-- Ajustes -->
+      <section class="view" id="v-settings" aria-labelledby="setTitle">
+        <div class="section-head">
+          <div>
+            <h1 class="heading-l" id="setTitle" tabindex="-1">Ajustes</h1>
+            <p class="section-intro">Configura la voz, el modelo de limpieza, la píldora flotante y tu sistema.</p>
+          </div>
+        </div>
+
+        <div class="filter-bar single">
+          <div class="search-wrap">
+            <input id="settingsQuery" type="search" placeholder="Filtrar ajustes (clave, micrófono, píldora...)" aria-label="Filtrar ajustes">
+            <button type="button" class="btn btn-secondary btn-sm search-clear" id="btnClearSettingsSearch" hidden>Limpiar</button>
+          </div>
+        </div>
+
+        <div class="empty-state" id="settingsEmpty" hidden>
+          <p>Ningún ajuste coincide con tu filtro.</p>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnResetSettingsSearch">Limpiar filtro</button>
+        </div>
+
+        <div class="card settings-card" data-search="pildora flotante overlay posicion pantalla sonido arriba abajo centro">
+          <h2>Píldora flotante</h2>
+          <div class="grid-2">
+            <div>
+              <div class="monitor-picker two-pos" id="overlayPicker" role="group" aria-label="Posición de la píldora en pantalla">
+                <button type="button" class="pos-cell" data-pos="top-center" aria-pressed="false">
+                  <span class="pos-screen" aria-hidden="true"><span class="pos-dot top"></span></span>
+                  <span>Arriba centro</span>
+                </button>
+                <button type="button" class="pos-cell" data-pos="bottom-center" aria-pressed="false">
+                  <span class="pos-screen" aria-hidden="true"><span class="pos-dot bottom"></span></span>
+                  <span>Abajo centro</span>
+                </button>
+              </div>
+            </div>
+            <div class="toggles toggles-center">
+              <label class="switch-row">
+                <span class="switch-copy">Mostrar píldora mientras dictas<small>Aparece centrada encima de otras apps sin robar el foco.</small></span>
+                <input type="checkbox" class="switch-input" id="overlay">
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+              <label class="switch-row">
+                <span class="switch-copy">Sonido suave al empezar y terminar</span>
+                <input type="checkbox" class="switch-input" id="soundCue">
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+              <div class="inline-wrap">
+                <button type="button" class="btn btn-secondary btn-sm" id="btnTestPillSet">Probar 2 s</button>
+                <button type="button" class="btn btn-outline btn-sm" id="btnOverlayPrev">Fijar vista previa</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card settings-card" data-search="motor voz transcripcion stt groq whisper clave api openai ollama llm limpieza modelo idioma muletillas comandos coma decimal diccionario aprender servidores">
+          <h2>Voz y limpieza</h2>
+          <div class="grid-2">
+            <div class="field">
+              <label for="engine">Motor de transcripción</label>
+              <select id="engine">
+                <option value="groq">Groq Whisper (nube rápida)</option>
+                <option value="openai">OpenAI o servidor compatible</option>
+                <option value="local">Whisper local (CLI offline)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="cleanupPreset">Modelo de limpieza</label>
+              <select id="cleanupPreset"></select>
+            </div>
+            <div class="field">
+              <label for="groqKey">Clave API de Groq</label>
+              <div class="inline-row">
+                <input id="groqKey" type="password" autocomplete="off" placeholder="gsk_...">
+                <button type="button" class="btn btn-secondary btn-sm" id="testGroqBtn">Probar</button>
+              </div>
+              <small id="groqKeyStatus">Gratis en console.groq.com/keys. Se guarda solo en tu equipo.</small>
+            </div>
+            <div class="field">
+              <label for="groqModel">Modelo Whisper en Groq</label>
+              <select id="groqModel">
+                <option value="whisper-large-v3-turbo">whisper-large-v3-turbo (rápido)</option>
+                <option value="whisper-large-v3">whisper-large-v3 (máxima precisión)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="lang">Idioma principal</label>
+              <select id="lang">
+                <option value="es">Castellano / Español</option>
+                <option value="ca">Català</option>
+                <option value="gl">Galego</option>
+                <option value="eu">Euskara</option>
+                <option value="en">Inglés</option>
+                <option value="fr">Francés</option>
+                <option value="de">Alemán</option>
+                <option value="pt">Portugués</option>
+                <option value="it">Italiano</option>
+                <option value="auto">Automático</option>
+              </select>
+            </div>
+            <div class="toggles">
+              <label class="switch-row">
+                <span class="switch-copy">Limpieza con IA</span>
+                <input type="checkbox" class="switch-input" id="aiClean">
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+              <label class="switch-row">
+                <span class="switch-copy">Signos ¿ y ¡ en modo offline</span>
+                <input type="checkbox" class="switch-input" id="openingMarks">
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+              <label class="switch-row">
+                <span class="switch-copy">Quitar muletillas españolas</span>
+                <input type="checkbox" class="switch-input" id="removeSpanishFillers">
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+              <label class="switch-row">
+                <span class="switch-copy">Comandos de voz (nueva línea, enter)</span>
+                <input type="checkbox" class="switch-input" id="voiceCommands">
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+              <label class="switch-row">
+                <span class="switch-copy">Coma decimal española (3,5)</span>
+                <input type="checkbox" class="switch-input" id="decimalComma">
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+              <label class="switch-row" data-os="win">
+                <span class="switch-copy">Aprender correcciones tras pegar (8 s)<small>Si borras la última palabra pegada y la reescribes, propone guardarla en tu diccionario.</small></span>
+                <input type="checkbox" class="switch-input" id="autoDictLearn">
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+            </div>
+          </div>
+
+          <details class="fold">
+            <summary>Servidores personalizados y Whisper local</summary>
+            <div class="fold-body">
+              <div class="grid-2">
+                <div class="field"><label for="openaiBaseUrl">URL STT compatible</label><input id="openaiBaseUrl" type="url" placeholder="https://api.openai.com/v1"></div>
+                <div class="field"><label for="openaiKey">Clave STT compatible</label><input id="openaiKey" type="password" autocomplete="off" placeholder="sk-..."></div>
+                <div class="field"><label for="openaiModel">Modelo STT compatible</label><input id="openaiModel" type="text" placeholder="whisper-1"></div>
+                <div class="field"><label for="llmBaseUrl">URL LLM (Ollama / compatible)</label><input id="llmBaseUrl" type="url" placeholder="http://localhost:11434/v1"></div>
+                <div class="field"><label for="llmModel">Modelo LLM personalizado</label><input id="llmModel" type="text" placeholder="llama3.2"></div>
+                <div class="field">
+                  <label for="localModelPath">Modelo Whisper local (.bin)</label>
+                  <div class="inline-row">
+                    <input id="localModelPath" type="text" placeholder="Ruta a ggml-large-v3-turbo.bin">
+                    <button type="button" class="btn btn-secondary btn-sm" id="pickModelBtn">Elegir</button>
+                  </div>
+                </div>
+                <div class="field span-2"><label for="localCmd">Comando Whisper local</label><input id="localCmd" type="text"></div>
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <div class="card settings-card" data-search="tecla microfono sistema atajo global pegado portapapeles manos libres notificacion bandeja inicio diagnostico udev log guia">
+          <h2>Tecla, micrófono y sistema</h2>
+          <div class="grid-2">
+            <div class="field">
+              <label for="keyCap">Atajo global de dictado</label>
+              <button type="button" class="btn btn-outline btn-left" id="keyCap"></button>
+            </div>
+            <div class="field">
+              <label for="hotkeyMode">Modo de atajo</label>
+              <select id="hotkeyMode">
+                <option value="auto">Automático (recomendado)</option>
+                <option value="evdev" data-os="linux">evdev (/dev/input)</option>
+                <option value="portal" data-os="linux">Portal Wayland GlobalShortcuts</option>
+                <option value="electron">Alternar con atajo (Electron)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="micSel">Micrófono</label>
+              <select id="micSel"><option value="">Predeterminado del sistema</option></select>
+            </div>
+            <div class="field">
+              <label for="pasteShortcut">Pegado automático</label>
+              <select id="pasteShortcut">
+                <option value="auto">Automático</option>
+                <option value="ctrl+v">Siempre Ctrl + V</option>
+                <option value="ctrl+shift+v">Siempre Ctrl + Shift + V</option>
+                <option value="shift+insert">Siempre Shift + Insert</option>
+              </select>
+            </div>
+            <div class="span-2 inline-row">
+              <button type="button" class="btn btn-secondary btn-sm" id="btnMicRef">Actualizar mics</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnMicTest">Probar micrófono</button>
+              <div class="meter" aria-label="Nivel del micrófono"><i id="micMeter"></i></div>
+            </div>
+            <div class="toggles span-2 toggles-grid">
+              <label class="switch-row">
+                <span class="switch-copy">Manos libres con doble toque</span>
+                <input type="checkbox" class="switch-input" id="hands">
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+              <label class="switch-row">
+                <span class="switch-copy">Pegar en la app activa</span>
+                <input type="checkbox" class="switch-input" id="autoPaste">
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+              <label class="switch-row">
+                <span class="switch-copy">Restaurar portapapeles</span>
+                <input type="checkbox" class="switch-input" id="restoreClipboard">
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+              <label class="switch-row">
+                <span class="switch-copy">Notificación al pegar</span>
+                <input type="checkbox" class="switch-input" id="notify">
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+              <label class="switch-row">
+                <span class="switch-copy">Seguir en la bandeja al cerrar</span>
+                <input type="checkbox" class="switch-input" id="minimizeToTray">
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+              <label class="switch-row">
+                <span class="switch-copy">Iniciar con el sistema</span>
+                <input type="checkbox" class="switch-input" id="autostart">
+                <span class="switch-track" aria-hidden="true"></span>
+              </label>
+            </div>
+          </div>
+
+          <details class="fold" id="diagFold">
+            <summary>Diagnóstico y herramientas</summary>
+            <div class="fold-body">
+              <div class="badge-row" id="probeBadges"></div>
+              <div class="dict-acts fold-acts">
+                <button type="button" class="btn btn-secondary btn-sm" id="btnReprobe">Reanalizar sistema</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnTestPaste">Probar pegado en 3 s</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnCopyUdev" data-os="linux">Copiar regla udev (Linux)</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnOpenDir">Abrir datos</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnCopyLogs">Copiar log</button>
+                <button type="button" class="btn btn-outline btn-sm" id="btnClearLogs">Limpiar</button>
+                <button type="button" class="btn btn-outline btn-sm" id="btnOnboarding">Abrir guía</button>
+              </div>
+              <p class="caption-block" id="dirLbl"></p>
+              <pre class="log-box" id="dbgBox">Sin eventos todavía.</pre>
+            </div>
+          </details>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div class="mobile-drawer" id="mobileDrawer" role="dialog" aria-modal="true" aria-label="Menú de navegación">
+  <div class="drawer-head">
+    <strong>Tinta</strong>
+    <button type="button" class="btn-icon" id="btnCloseMobile" aria-label="Cerrar menú">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+    </button>
+  </div>
+  <button type="button" class="nav-link" data-v="home">Inicio</button>
+  <button type="button" class="nav-link" data-v="styles">Estilos y palabras</button>
+  <button type="button" class="nav-link" data-v="history">Historial</button>
+  <button type="button" class="nav-link" data-v="settings">Ajustes</button>
+  <button type="button" class="btn btn-secondary" id="btnMobileShortcuts">Atajos de teclado</button>
+</div>
+
+<div class="modal-backdrop" id="obModal" role="dialog" aria-modal="true" aria-labelledby="obTitle">
+  <div class="modal">
+    <div>
+      <h2 id="obTitle">Configura Tinta en un minuto</h2>
+      <p class="caption-block">Pega tu clave gratuita de Groq y pulsa la tecla que quieras usar para dictar.</p>
+    </div>
+    <div class="modal-step">
+      <strong>1. Clave API de Groq (opcional si usas Ollama o Whisper local)</strong>
+      <div class="inline-row">
+        <input id="obGroqKey" type="password" autocomplete="off" placeholder="gsk_...">
+        <button type="button" class="btn btn-secondary btn-sm" id="obTestKey">Probar</button>
+        <button type="button" class="btn btn-outline btn-sm" id="obGetKey">Obtener clave</button>
+      </div>
+      <span class="caption" id="obKeyMsg">Se guarda solo en tu equipo.</span>
+    </div>
+    <div class="modal-step">
+      <strong>2. Tu atajo de dictado</strong>
+      <div class="hotkey-showcase compact" id="obKeyBox"></div>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-outline" id="obSkip">Más tarde</button>
+      <button type="button" class="btn btn-primary" id="obDone">Empezar a dictar</button>
+    </div>
+  </div>
+</div>
+
+<dialog class="shortcuts-dialog" id="shortcutsDialog" aria-labelledby="shortcutsTitle">
+  <div class="dialog-inner">
+    <div class="drawer-head">
+      <h2 id="shortcutsTitle">Atajos de teclado</h2>
+      <button type="button" class="btn-icon" id="btnCloseShortcuts" aria-label="Cerrar atajos">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <h3 class="shortcuts-group">Dictado global (en cualquier app)</h3>
+    <dl class="shortcuts-list">
+      <div><dt>Mantener para dictar</dt><dd id="dlgGlobalKey"></dd></div>
+      <div><dt>Manos libres</dt><dd><kbd>Doble toque</kbd></dd></div>
+      <div><dt>Cancelar dictado</dt><dd><kbd>Esc</kbd></dd></div>
+    </dl>
+    <h3 class="shortcuts-group">Dentro de esta ventana</h3>
+    <dl class="shortcuts-list">
+      <div><dt>Copiar último dictado</dt><dd><kbd>Ctrl</kbd>+<kbd>Mayús</kbd>+<kbd>C</kbd></dd></div>
+      <div><dt>Buscar en historial</dt><dd><kbd>Ctrl</kbd>+<kbd>K</kbd></dd></div>
+      <div><dt>Inicio / Estilos / Historial / Ajustes</dt><dd><kbd>Ctrl</kbd>+<kbd>1</kbd>–<kbd>4</kbd></dd></div>
+      <div><dt>Cerrar diálogo o limpiar búsqueda</dt><dd><kbd>Esc</kbd></dd></div>
+      <div><dt>Abrir esta guía</dt><dd><kbd>?</kbd></dd></div>
+    </dl>
+  </div>
+</dialog>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script src="../shared/core.js"></script>
+<script src="../shared/keymap.js"></script>
+<script src="../shared/spanish-nlp.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

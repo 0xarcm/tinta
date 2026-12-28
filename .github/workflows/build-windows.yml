@@ -1,0 +1,84 @@
+name: Build Windows Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run unit tests
+        run: node --test tests/*.test.js
+
+      - name: Install electron and electron-builder
+        run: npm install --no-save electron@35.1.5 electron-builder@26.0.12
+
+      - name: Build NSIS installer and portable ZIP
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --win nsis zip --x64 --publish never
+
+      - name: Verify embedded icon in Tinta.exe
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          function Get-ExeIconHash($exePath) {
+            $ic = [System.Drawing.Icon]::ExtractAssociatedIcon($exePath)
+            $bmp = $ic.ToBitmap()
+            $ms = New-Object System.IO.MemoryStream
+            $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            $h = ($sha.ComputeHash($ms.ToArray()) | ForEach-Object { $_.ToString('x2') }) -join ''
+            $bmp.Dispose(); $ic.Dispose(); $ms.Dispose()
+            return $h
+          }
+          $tintaExe = "dist\win-unpacked\Tinta.exe"
+          $electronExe = "node_modules\electron\dist\electron.exe"
+          if (-not (Test-Path $tintaExe)) { throw "Missing $tintaExe" }
+          $hTinta = Get-ExeIconHash $tintaExe
+          $hElectron = Get-ExeIconHash $electronExe
+          Write-Host "Tinta.exe icon SHA256:    $hTinta"
+          Write-Host "electron.exe icon SHA256: $hElectron"
+          if ($hTinta -eq $hElectron) {
+            throw "Tinta.exe still carries the default Electron icon!"
+          }
+
+      - name: Rename and checksum artifacts
+        shell: pwsh
+        run: |
+          Get-ChildItem dist\*.exe, dist\*.zip | ForEach-Object {
+            $safe = $_.Name -replace '\s+', '-'
+            if ($safe -ne $_.Name) { Rename-Item $_.FullName $safe }
+          }
+          Get-ChildItem dist\*.exe, dist\*.zip | ForEach-Object {
+            Write-Host "Found: $($_.Name) ($([math]::Round($_.Length/1MB,1)) MB)"
+          }
+          $hashes = Get-ChildItem dist\*.exe, dist\*.zip | Get-FileHash -Algorithm SHA256 | ForEach-Object {
+            "$($_.Hash.ToLower())  $([IO.Path]::GetFileName($_.Path))"
+          }
+          $hashes | Out-File -Encoding ascii dist\SHA256SUMS-windows.txt
+          Get-Content dist\SHA256SUMS-windows.txt
+
+      - name: Attach Windows builds to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = @(Get-ChildItem dist\*.exe, dist\*.zip, dist\SHA256SUMS-windows.txt | ForEach-Object { $_.FullName })
+          gh release create "${{ github.ref_name }}" @files --title "Tinta ${{ github.ref_name }}" --generate-notes
+          if ($LASTEXITCODE -ne 0) {
+            gh release upload "${{ github.ref_name }}" @files --clobber
+          }

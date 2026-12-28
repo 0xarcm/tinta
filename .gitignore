@@ -1,0 +1,11 @@
+node_modules/
+dist/
+build/tinta-helper
+build/appimage/
+build/downloads/
+*.AppImage
+*.log
+.DS_Store
+*.wav
+__pycache__/
+*.pyc
