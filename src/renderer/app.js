@@ -8,7 +8,6 @@
   const $ = (s) => document.querySelector(s);
   const $$ = (s) => [...document.querySelectorAll(s)];
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   let state = null;
   let caps = null;
@@ -1398,10 +1397,17 @@
         throw e;
       }
     }
-    const ac = new AudioContext();
+    let ac;
+    try {
+      ac = new AudioContext();
+    } catch (e) {
+      stream.getTracks().forEach((t) => t.stop());
+      throw e;
+    }
     const src = ac.createMediaStreamSource(stream);
     const proc = ac.createScriptProcessor(4096, 1, 1);
     const chunks = [];
+    let lastMeterPct = -1;
     let lastEmit = 0;
     proc.onaudioprocess = (ev) => {
       const ch = ev.inputBuffer.getChannelData(0);
@@ -1419,8 +1425,12 @@
       if (now - lastEmit >= 33) {
         lastEmit = now;
         if (isTest) {
-          const meter = $('#micMeter');
-          if (meter) meter.style.width = `${Math.round(Math.min(100, lv * 100))}%`;
+          const pct = Math.round(Math.min(100, lv * 100));
+          if (pct !== lastMeterPct) {
+            lastMeterPct = pct;
+            const meter = $('#micMeter');
+            if (meter) meter.style.width = `${pct}%`;
+          }
         } else if (api.emitLevel) {
           api.emitLevel(lv);
         }
@@ -1453,8 +1463,10 @@
     }
   }
 
-  api.onState((next) => { state = next; renderAll(); });
-  api.onStatus((st) => {
+  let lastExternalMeterPct = -1;
+  const unsubs = [];
+  unsubs.push(api.onState((next) => { state = next; renderAll(); }));
+  unsubs.push(api.onStatus((st) => {
     phase = st.phase || 'idle';
     lastError = st.error || (phase === 'error' ? lastError : null);
     locked = Boolean(st.locked);
@@ -1465,18 +1477,23 @@
     renderProbeBadges();
     renderPhase(st.label);
     renderRecentAndQuota();
-  });
-  api.onLevel((lv) => {
-    if (micTesting) $('#micMeter').style.width = `${Math.round(Math.min(100, lv * 100))}%`;
-  });
-  api.onLog((entry) => { logs.unshift(entry); if (logs.length > 120) logs.length = 120; renderLogs(); });
-  api.onToast(({ message }) => showToast(message));
-  api.onDictSuggestion((cand) => {
+  }));
+  unsubs.push(api.onLevel((lv) => {
+    if (!micTesting) return;
+    const pct = Math.round(Math.min(100, lv * 100));
+    if (pct === lastExternalMeterPct) return;
+    lastExternalMeterPct = pct;
+    const meter = $('#micMeter');
+    if (meter) meter.style.width = `${pct}%`;
+  }));
+  unsubs.push(api.onLog((entry) => { logs.unshift(entry); if (logs.length > 120) logs.length = 120; renderLogs(); }));
+  unsubs.push(api.onToast(({ message }) => showToast(message)));
+  unsubs.push(api.onDictSuggestion((cand) => {
     if (!cand || !cand.from || !cand.to) return;
     pendingSuggestion = cand;
     renderSuggestionBanner();
-  });
-  api.onWebAudioCmd(async (cmd) => {
+  }));
+  unsubs.push(api.onWebAudioCmd(async (cmd) => {
     if (cmd.action === 'cue') return playCue(cmd.kind);
     if (cmd.action === 'start') {
       try { await startWebAudio(cmd.mic || state.cfg.mic || '', false); } catch (e) { showToast(`Micrófono no disponible: ${e.message}`); await api.reportWebAudioError(`Micrófono no disponible: ${e.message}`); }
@@ -1491,11 +1508,23 @@
     } else if (cmd.action === 'test-stop') {
       await stopWebAudio(true);
       micTesting = false;
+      lastExternalMeterPct = -1;
       $('#btnMicTest').textContent = 'Probar micrófono';
       $('#micMeter').style.width = '0%';
     } else if (cmd.action === 'stop') await stopWebAudio(false);
     else if (cmd.action === 'cancel') await stopWebAudio(true);
-  });
+  }));
+
+  window.addEventListener('pagehide', () => {
+    clearInterval(timerId);
+    clearTimeout(saveTimerId);
+    unsubs.forEach((fn) => { if (typeof fn === 'function') fn(); });
+    if (webAudioSession) stopWebAudio(true).catch(() => {});
+    if (audioCueCtx) {
+      audioCueCtx.close().catch(() => {});
+      audioCueCtx = null;
+    }
+  }, { once: true });
 
   async function init() {
     populateHistoryFilter();

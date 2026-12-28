@@ -12,8 +12,10 @@ const {
   computePeakAndRms,
   analyzeAudioEnergy,
 } = require('../src/main/audio-service');
-const { parseVerboseWhisperResponse, parseRateLimitHeaders, transcribeDetailed } = require('../src/main/stt-service');
+const { parseVerboseWhisperResponse, parseRateLimitHeaders, transcribeDetailed, fetchWithTimeout } = require('../src/main/stt-service');
 const { cleanModelOutput, runPrompt } = require('../src/main/llm-service');
+const { HOLD_PS, PASTE_PS, WinPlatform } = require('../src/main/win-platform');
+const { LinuxPlatform } = require('../src/main/linux-platform');
 const nlp = require('../src/shared/spanish-nlp');
 const keymap = require('../src/shared/keymap');
 
@@ -229,7 +231,7 @@ test('transcribeDetailed rejects clearly and main.js routes all busy failures to
 
   const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'main.js'), 'utf8');
   const preloadSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'preload.js'), 'utf8');
-  assert.match(mainSrc, /ipcMain\.handle\('dictation:webAudioWav',[\s\S]*?catch \(e\) \{\s*setErrorState\(/);
+  assert.match(mainSrc, /ipcMain\.handle\('dictation:webAudioWav',[\s\S]*?catch \(e\) \{[\s\S]*?setErrorState\(/);
   assert.match(mainSrc, /ipcMain\.handle\('dictation:webAudioError',[\s\S]*?setErrorState\(/);
   assert.match(mainSrc, /function setErrorState[\s\S]*?phase = 'error';[\s\S]*?broadcastStatus\(/);
   assert.match(preloadSrc, /reportWebAudioError:\s*\(message\)\s*=>\s*ipcRenderer\.invoke\('dictation:webAudioError'/);
@@ -313,4 +315,77 @@ test('stt-service always injects Tinta, active wake word, and dictionary terms i
   } finally {
     global.fetch = origFetch;
   }
+});
+
+test('win-platform HOLD_PS preserves Spanish dead keys (ToUnicode 0x04), drops WinForms, and cleans up hook', () => {
+  assert.match(HOLD_PS, /ToUnicode\(\(uint\)vk,scan,st,sb,sb\.Capacity,0x04\)/);
+  assert.doesNotMatch(HOLD_PS, /System\.Windows\.Forms/);
+  assert.match(HOLD_PS, /UnhookWindowsHookEx\(hook\)/);
+  assert.match(HOLD_PS, /PostThreadMessage\(tid,\s*0x0012/);
+  assert.match(HOLD_PS, /evt\.Dispose\(\)/);
+  assert.match(HOLD_PS, /GetAsyncKeyState\(0x11\)/);
+  assert.match(HOLD_PS, /mciSendString\('close h'/);
+  assert.doesNotMatch(PASTE_PS, /Start-Sleep/);
+});
+
+test('fetchWithTimeout aborts promptly when external signal fires', async () => {
+  const origFetch = global.fetch;
+  global.fetch = async (_url, opts) => new Promise((resolve, reject) => {
+    opts.signal.addEventListener('abort', () => {
+      const err = new Error('aborted');
+      err.name = 'AbortError';
+      reject(err);
+    }, { once: true });
+    setTimeout(() => resolve(new Response('late', { status: 200 })), 5000);
+  });
+  try {
+    const ac = new AbortController();
+    setTimeout(() => ac.abort(), 20);
+    await assert.rejects(
+      () => fetchWithTimeout('https://example.test/slow', {}, 5000, ac.signal),
+      (err) => err && err.name === 'AbortError'
+    );
+  } finally {
+    global.fetch = origFetch;
+  }
+});
+
+test('overlay uses GPU-composited scaleY instead of layout height reflows and cleans up listeners', () => {
+  const overlayJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'overlay.js'), 'utf8');
+  const overlayHtml = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'overlay.html'), 'utf8');
+  assert.doesNotMatch(overlayJs, /\.style\.height\s*=/);
+  assert.match(overlayJs, /\.style\.transform\s*=\s*`scaleY\(/);
+  assert.match(overlayJs, /pagehide/);
+  assert.match(overlayHtml, /transform-origin:\s*center/);
+  assert.match(overlayHtml, /will-change:\s*transform/);
+});
+
+test('preload exposes no dead dictation:start/stop or logs:get channels and native helper disables SA_RESTART', () => {
+  const preloadSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'preload.js'), 'utf8');
+  const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'main.js'), 'utf8');
+  const helperC = fs.readFileSync(path.join(__dirname, '..', 'native', 'tinta-helper.c'), 'utf8');
+  assert.doesNotMatch(preloadSrc, /startDictation|stopDictation|getLogs/);
+  assert.doesNotMatch(mainSrc, /ipcMain\.handle\('dictation:(start|stop)'|ipcMain\.handle\('logs:get'/);
+  assert.match(mainSrc, /OVERLAY_IDLE_DESTROY_MS/);
+  assert.match(mainSrc, /dictationGen/);
+  assert.match(helperC, /sigaction\(SIGTERM/);
+  assert.match(helperC, /sa\.sa_flags\s*=\s*0;/);
+});
+
+test('WinPlatform and LinuxPlatform cancel stale clipboard restore timers on rapid consecutive writes', () => {
+  const wp = new WinPlatform();
+  const lp = new LinuxPlatform();
+  const g0 = wp._clipRestoreGen;
+  wp._clipRestoreTimer = setTimeout(() => {}, 10000);
+  wp._cancelPendingClipboardRestore();
+  assert.equal(wp._clipRestoreTimer, null);
+  assert.equal(wp._clipRestoreGen, g0 + 1);
+
+  const l0 = lp._clipRestoreGen;
+  lp._clipRestoreTimer = setTimeout(() => {}, 10000);
+  lp._cancelPendingClipboardRestore();
+  assert.equal(lp._clipRestoreTimer, null);
+  assert.equal(lp._clipRestoreGen, l0 + 1);
+  wp.dispose();
+  lp.dispose();
 });

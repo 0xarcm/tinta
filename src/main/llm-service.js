@@ -1,6 +1,6 @@
 'use strict';
 
-const { normalizeBaseUrl, parseRateLimitHeaders } = require('./stt-service');
+const { normalizeBaseUrl, parseRateLimitHeaders, fetchWithTimeout } = require('./stt-service');
 const { CLEANUP_PRESETS } = require('../shared/core');
 
 const GROQ_FALLBACKS = [
@@ -17,46 +17,39 @@ function cleanModelOutput(text) {
   return s;
 }
 
-async function callChatCompletion(baseUrl, apiKey, model, prompt, timeoutMs = 20000, extra = {}) {
-  const ac = new AbortController();
-  const timer = setTimeout(() => ac.abort(), timeoutMs);
-  try {
-    const headers = { 'Content-Type': 'application/json' };
-    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-    const body = {
-      model,
-      temperature: typeof extra.temperature === 'number' ? extra.temperature : 0,
-      max_tokens: 2000,
-      messages: [
-        { role: 'system', content: 'Eres un editor de texto preciso especializado en castellano. Responde únicamente con el texto final solicitado.' },
-        { role: 'user', content: prompt },
-      ],
-      ...extra,
-    };
-    const res = await fetch(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
-      signal: ac.signal,
-    });
-    const isGroq = /api\.groq\.com/i.test(baseUrl);
-    const rateLimit = isGroq ? parseRateLimitHeaders(res.headers, model) : null;
-    const text = await res.text();
-    if (!res.ok) {
-      let msg = text;
-      try { msg = JSON.parse(text).error?.message || text; } catch {}
-      const err = new Error(`HTTP ${res.status}: ${String(msg).slice(0, 160)}`);
-      err.status = res.status;
-      if (rateLimit) err.rateLimit = rateLimit;
-      throw err;
-    }
-    const json = JSON.parse(text);
-    const out = json.choices?.[0]?.message?.content;
-    if (!out || typeof out !== 'string') throw new Error('Respuesta vacía del modelo');
-    return { text: cleanModelOutput(out), rateLimit };
-  } finally {
-    clearTimeout(timer);
+async function callChatCompletion(baseUrl, apiKey, model, prompt, timeoutMs = 20000, extra = {}, externalSignal = null) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+  const body = {
+    model,
+    temperature: typeof extra.temperature === 'number' ? extra.temperature : 0,
+    max_tokens: 2000,
+    messages: [
+      { role: 'system', content: 'Eres un editor de texto preciso especializado en castellano. Responde únicamente con el texto final solicitado.' },
+      { role: 'user', content: prompt },
+    ],
+    ...extra,
+  };
+  const res = await fetchWithTimeout(`${baseUrl}/chat/completions`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+  }, timeoutMs, externalSignal);
+  const isGroq = /api\.groq\.com/i.test(baseUrl);
+  const rateLimit = isGroq ? parseRateLimitHeaders(res.headers, model) : null;
+  const text = await res.text();
+  if (!res.ok) {
+    let msg = text;
+    try { msg = JSON.parse(text).error?.message || text; } catch {}
+    const err = new Error(`HTTP ${res.status}: ${String(msg).slice(0, 160)}`);
+    err.status = res.status;
+    if (rateLimit) err.rateLimit = rateLimit;
+    throw err;
   }
+  const json = JSON.parse(text);
+  const out = json.choices?.[0]?.message?.content;
+  if (!out || typeof out !== 'string') throw new Error('Respuesta vacía del modelo');
+  return { text: cleanModelOutput(out), rateLimit };
 }
 
 function resolveProvider(cfg, opts = {}) {
@@ -158,11 +151,12 @@ async function runPrompt(prompt, cfg, opts = {}) {
         extra.reasoning_effort = 'low';
         extra.max_completion_tokens = 2000;
       }
-      const res = await callChatCompletion(prov.baseUrl, prov.apiKey, model, prompt, 22000, extra);
+      const res = await callChatCompletion(prov.baseUrl, prov.apiKey, model, prompt, 22000, extra, opts.signal || null);
       return { ok: true, text: res.text, model, provider: prov.kind, rateLimit: res.rateLimit };
     } catch (e) {
       lastErr = e;
       if (e.rateLimit) lastRateLimit = e.rateLimit;
+      if (e.name === 'AbortError' && opts.signal && opts.signal.aborted) break;
       if (e.status === 401) break;
     }
   }

@@ -114,6 +114,8 @@ class LinuxPlatform {
     this.uinputWaiters = [];
     this.uinputBuf = '';
     this.caps = null;
+    this._clipRestoreTimer = null;
+    this._clipRestoreGen = 0;
   }
 
   getSessionInfo() {
@@ -158,8 +160,6 @@ class LinuxPlatform {
       gdbus: findBin('gdbus'),
       python3: findBin('python3'),
       notifySend: findBin('notify-send'),
-      whisperCli: findBin('whisper-cli') || findBin('whisper-cpp') || findBin('main'),
-      whisperPy: findBin('faster-whisper') || findBin('whisper'),
     };
 
     let portalGlobalShortcuts = false;
@@ -209,7 +209,6 @@ class LinuxPlatform {
       injector,
       audioBackend,
       bins,
-      localWhisperDetected: bins.whisperCli || bins.whisperPy || '',
     };
     return this.caps;
   }
@@ -343,7 +342,16 @@ class LinuxPlatform {
     try { return cb ? cb.readText() : ''; } catch { return ''; }
   }
 
-  async writeClipboard(text) {
+  _cancelPendingClipboardRestore() {
+    this._clipRestoreGen++;
+    if (this._clipRestoreTimer) {
+      clearTimeout(this._clipRestoreTimer);
+      this._clipRestoreTimer = null;
+    }
+  }
+
+  async writeClipboard(text, opts = {}) {
+    if (!opts.internalRestore) this._cancelPendingClipboardRestore();
     const value = String(text ?? '');
     const caps = this.caps || await this.probe();
     const cb = getElectronClipboard();
@@ -488,6 +496,7 @@ class LinuxPlatform {
     if (!copied) return { ok: false, clipboardOnly: false, method: 'none', error: 'No se pudo escribir en el portapapeles' };
 
     await sleep(50);
+    const restoreGen = this._clipRestoreGen;
     const spec = await this.resolvePasteShortcut(opts.pasteShortcut || 'auto');
     const injected = await this.sendKeySpec(spec);
 
@@ -496,10 +505,12 @@ class LinuxPlatform {
       await this.sendKeySpec('enter');
     }
 
-    if (injected.ok && restore && prev !== null && prev !== text) {
+    if (injected.ok && restore && prev !== null && prev !== text && restoreGen === this._clipRestoreGen) {
       // Wait for target app to consume the clipboard before restoring
-      setTimeout(() => {
-        this.writeClipboard(prev).catch(() => {});
+      this._clipRestoreTimer = setTimeout(() => {
+        this._clipRestoreTimer = null;
+        if (restoreGen !== this._clipRestoreGen) return;
+        this.writeClipboard(prev, { internalRestore: true }).catch(() => {});
       }, 420);
     }
 
@@ -557,6 +568,16 @@ class LinuxPlatform {
   }
 
   dispose() {
+    this._cancelPendingClipboardRestore();
+    if (this._pendingUinput) {
+      const fn = this._pendingUinput;
+      this._pendingUinput = null;
+      try { fn({ ok: false, msg: 'disposed' }); } catch {}
+    }
+    while (this.uinputWaiters.length) {
+      const fn = this.uinputWaiters.shift();
+      try { fn(); } catch {}
+    }
     if (this.uinputProc) {
       try { this.uinputProc.stdin.write('QUIT\n'); } catch {}
       try { this.uinputProc.kill('SIGTERM'); } catch {}

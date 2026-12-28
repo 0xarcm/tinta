@@ -70,11 +70,47 @@ let usingWebAudio = false;
 let caps = null;
 let hotkeyStatus = { backend: 'none', status: 'Iniciando…', accelerator: null };
 let overlayTimer = null;
+let overlayDestroyTimer = null;
+let overlayReady = false;
+let pendingOverlayPayload = null;
 let overlayPreview = false;
+let testPasteTimer = null;
+let dictationGen = 0;
+let activeAbort = null;
 let pendingPostPasteWord = '';
 let pendingPostPasteUntil = 0;
 let pendingSuggestion = null;
 let lastEditUndo = null;
+
+function abortActiveNetwork() {
+  if (activeAbort) {
+    try { activeAbort.abort(); } catch {}
+    activeAbort = null;
+  }
+}
+
+const OVERLAY_IDLE_DESTROY_MS = 15000;
+
+function destroyOverlayWindow() {
+  clearTimeout(overlayDestroyTimer);
+  overlayDestroyTimer = null;
+  overlayReady = false;
+  pendingOverlayPayload = null;
+  if (overlayWin && !overlayWin.isDestroyed()) {
+    try { overlayWin.destroy(); } catch {}
+  }
+  overlayWin = null;
+}
+
+function scheduleOverlayDestroy() {
+  clearTimeout(overlayDestroyTimer);
+  if (overlayPreview || phase !== 'idle') return;
+  overlayDestroyTimer = setTimeout(() => {
+    overlayDestroyTimer = null;
+    if (!overlayPreview && phase === 'idle') destroyOverlayWindow();
+  }, OVERLAY_IDLE_DESTROY_MS);
+  if (typeof overlayDestroyTimer.unref === 'function') overlayDestroyTimer.unref();
+}
 
 function addLog(msg) {
   const entry = `${new Date().toLocaleTimeString('es-ES', { hour12: false })}  ${String(msg).trim()}`;
@@ -171,10 +207,25 @@ function updateOverlayPosition() {
 }
 
 function pushOverlay(extra = {}) {
-  if (!overlayWin || overlayWin.isDestroyed()) return;
   clearTimeout(overlayTimer);
   const show = overlayPreview || (state.cfg.overlay !== false && (phase !== 'idle' || extra.flash));
   const pos = core.normalizeOverlayPos(state.cfg.overlayPos);
+  if (!show) {
+    pendingOverlayPayload = null;
+    if (overlayWin && !overlayWin.isDestroyed()) {
+      sendOverlay('tinta:overlay', { visible: false, phase: 'idle', pos, theme: resolveTheme() });
+      overlayWin.hide();
+      scheduleOverlayDestroy();
+    }
+    return;
+  }
+
+  clearTimeout(overlayDestroyTimer);
+  overlayDestroyTimer = null;
+  if (!overlayWin || overlayWin.isDestroyed()) {
+    createOverlayWindow();
+  }
+
   const effPhase = extra.phase || (overlayPreview && phase === 'idle' ? 'rec' : phase);
   const effLabel = extra.label !== undefined
     ? extra.label
@@ -188,40 +239,44 @@ function pushOverlay(extra = {}) {
   const effStartTs = extra.recStartTs !== undefined
     ? extra.recStartTs
     : (phase === 'rec' ? recStartTs : (overlayPreview && effPhase === 'rec' ? Date.now() : 0));
-  sendOverlay('tinta:overlay', {
+  const payload = {
     phase: effPhase,
     label: effLabel,
     locked: lockedHandsFree,
     recStartTs: effStartTs,
     flash: Boolean(extra.flash),
-    visible: Boolean(show),
+    visible: true,
     pos,
     mode: state.cfg.mode,
     theme: resolveTheme(),
-  });
-  if (show) {
-    updateOverlayPosition();
-    if (!overlayWin.isVisible()) {
-      overlayWin.showInactive();
-    }
-    overlayWin.setAlwaysOnTop(true, 'screen-saver');
-    overlayWin.setIgnoreMouseEvents(true, { forward: false });
-    // Re-apply after window mapping because X11/KWin may clamp or reset initial position.
-    setImmediate(() => {
-      if (overlayWin && !overlayWin.isDestroyed() && overlayWin.isVisible()) {
-        updateOverlayPosition();
-      }
-    });
-    if (extra.flash) {
-      overlayTimer = setTimeout(() => {
-        if (!overlayPreview && (phase === 'idle' || phase === 'error') && overlayWin && !overlayWin.isDestroyed()) {
-          sendOverlay('tinta:overlay', { visible: false, phase: 'idle', pos, theme: resolveTheme() });
-          overlayWin.hide();
-        }
-      }, extra.duration || 1600);
-    }
+  };
+
+  if (overlayReady) {
+    sendOverlay('tinta:overlay', payload);
   } else {
-    overlayWin.hide();
+    pendingOverlayPayload = payload;
+  }
+
+  updateOverlayPosition();
+  if (!overlayWin.isVisible()) {
+    overlayWin.showInactive();
+  }
+  overlayWin.setAlwaysOnTop(true, 'screen-saver');
+  overlayWin.setIgnoreMouseEvents(true, { forward: false });
+  // Re-apply after window mapping because X11/KWin may clamp or reset initial position.
+  setImmediate(() => {
+    if (overlayWin && !overlayWin.isDestroyed() && overlayWin.isVisible()) {
+      updateOverlayPosition();
+    }
+  });
+  if (extra.flash) {
+    overlayTimer = setTimeout(() => {
+      if (!overlayPreview && (phase === 'idle' || phase === 'error') && overlayWin && !overlayWin.isDestroyed()) {
+        sendOverlay('tinta:overlay', { visible: false, phase: 'idle', pos, theme: resolveTheme() });
+        overlayWin.hide();
+        scheduleOverlayDestroy();
+      }
+    }, extra.duration || 1600);
   }
 }
 
@@ -313,6 +368,8 @@ async function startDictation(opts = {}) {
   }
 
   lastError = null;
+  dictationGen++;
+  abortActiveNetwork();
   phase = 'rec';
   lockedHandsFree = Boolean(opts.locked);
   recStartTs = Date.now();
@@ -350,24 +407,29 @@ async function stopDictation() {
     return;
   }
 
+  const gen = dictationGen;
   phase = 'busy';
   broadcastStatus({ label: 'Transcribiendo…' });
   try {
     const rec = await audio.stopRecording();
+    if (gen !== dictationGen) return;
     if (!rec || rec.secs < 0.35) {
       phase = 'idle';
       lockedHandsFree = false;
       broadcastStatus({ flash: true, flashPhase: 'idle', flashLabel: 'Muy corto', label: 'Demasiado corto' });
       return;
     }
-    await processRecordedAudio(rec);
+    await processRecordedAudio(rec, gen);
   } catch (e) {
+    if (gen !== dictationGen) return;
     setErrorState('Error de audio', e.message, 'retry');
   }
 }
 
 function cancelDictation() {
-  if (phase !== 'rec') return;
+  if (phase !== 'rec' && phase !== 'busy') return;
+  dictationGen++;
+  abortActiveNetwork();
   if (usingWebAudio) sendMain('tinta:webaudio', { action: 'cancel' });
   else audio.cancel();
   phase = 'idle';
@@ -401,21 +463,26 @@ function recordGroqLimit(kind, snap) {
   sendMain('tinta:state', state);
 }
 
-async function processRecordedAudio(rec) {
+async function processRecordedAudio(rec, gen = dictationGen) {
   const t0 = Date.now();
   const cfg = state.cfg;
   const energy = analyzeAudioEnergy(rec.bytes, 16000);
   if (energy.isSilent) {
     addLog(`Sin voz detectada (${rec.secs.toFixed(1)}s, peak=${energy.peak.toFixed(3)}, rms=${energy.rms.toFixed(4)})`);
+    if (gen !== dictationGen) return;
     phase = 'idle';
     lockedHandsFree = false;
     broadcastStatus({ flash: true, flashLabel: 'Sin voz' });
     return;
   }
 
+  abortActiveNetwork();
+  const ac = new AbortController();
+  activeAbort = ac;
   try {
     broadcastStatus({ label: 'Transcribiendo…' });
-    const sttRes = await stt.transcribeDetailed(rec, cfg, state.dict);
+    const sttRes = await stt.transcribeDetailed(rec, cfg, state.dict, { signal: ac.signal });
+    if (gen !== dictationGen) return;
     if (sttRes.rateLimit) recordGroqLimit('stt', sttRes.rateLimit);
     const raw = String(sttRes.text || '').trim();
     const sttMs = Date.now() - t0;
@@ -432,16 +499,20 @@ async function processRecordedAudio(rec) {
       return;
     }
 
-    await finalizeTranscript(raw, rec.secs, sttMs);
+    await finalizeTranscript(raw, rec.secs, sttMs, gen, ac.signal);
   } catch (e) {
+    if (gen !== dictationGen || (e && e.name === 'AbortError' && ac.signal.aborted)) return;
     if (e.rateLimit) recordGroqLimit('stt', e.rateLimit);
     setErrorState('Error de transcripción', e.message, /401|clave/i.test(e.message) ? 'settings' : 'retry');
+  } finally {
+    if (activeAbort === ac) activeAbort = null;
   }
 }
 
-async function finalizeTranscript(raw, secs, sttMs = 0) {
+async function finalizeTranscript(raw, secs, sttMs = 0, gen = dictationGen, signal = null) {
   const cfg = state.cfg;
   const clipNow = await platform.readClipboard().catch(() => '');
+  if (gen !== dictationGen) return;
   const tAi = Date.now();
   let llmMs = 0;
   let out = '';
@@ -458,12 +529,14 @@ async function finalizeTranscript(raw, secs, sttMs = 0) {
       const selInfo = typeof platform.grabSelectionDetailed === 'function'
         ? await platform.grabSelectionDetailed()
         : { text: await platform.grabSelection(), ok: true, reason: 'legacy' };
+      if (gen !== dictationGen) return;
       const selected = selInfo.text || '';
       addLog(
         `Modo Comandos detectado ("${cmd.wake}"): "${cmd.instruction}" · selección=${selected ? `${selected.length} car.` : `vacía (${selInfo.reason})`}`
       );
       const prompt = nlp.buildCommandPrompt(cmd.instruction, selected, cfg);
-      const res = await llm.runPrompt(prompt, cfg, { big: true, temperature: 0.15, forceCommandFallback: true });
+      const res = await llm.runPrompt(prompt, cfg, { big: true, temperature: 0.15, forceCommandFallback: true, signal });
+      if (gen !== dictationGen) return;
       if (res.rateLimit) recordGroqLimit('llm', res.rateLimit);
       llmMs = Date.now() - tAi;
       if (!res.ok || !res.text) {
@@ -511,7 +584,9 @@ async function finalizeTranscript(raw, secs, sttMs = 0) {
         const res = await llm.runPrompt(prompt, cfg, {
           big: Boolean(modeObj.bigModel),
           temperature: typeof modeObj.temperature === 'number' ? modeObj.temperature : 0,
+          signal,
         });
+        if (gen !== dictationGen) return;
         if (res.rateLimit) recordGroqLimit('llm', res.rateLimit);
         llmMs = Date.now() - tAi;
         if (res.ok && res.text) {
@@ -560,6 +635,7 @@ async function finalizeTranscript(raw, secs, sttMs = 0) {
         restoreClipboard: cfg.restoreClipboard,
         pressEnter: enter,
       });
+      if (gen !== dictationGen) return;
       if (pr.ok) {
         addLog(`Pegado (${pr.method}, ${pr.shortcut}${enter ? ' + Enter' : ''}) · ${entry.words} palabras`);
         pasteMsg = 'Pegado';
@@ -596,6 +672,7 @@ async function finalizeTranscript(raw, secs, sttMs = 0) {
       flashLabel: pasteMsg,
     });
   } catch (e) {
+    if (gen !== dictationGen || (e && e.name === 'AbortError')) return;
     setErrorState('Error procesando dictado', e.message, 'retry');
   }
 }
@@ -648,6 +725,8 @@ async function applyHotkeys() {
               return;
             }
             lastError = null;
+            dictationGen++;
+            abortActiveNetwork();
             phase = 'rec';
             usingWebAudio = false;
             recStartTs = Date.now();
@@ -665,19 +744,22 @@ async function applyHotkeys() {
             await stopDictation();
             return;
           }
+          const gen = dictationGen;
           phase = 'busy';
           lockedHandsFree = false;
           broadcastStatus({ label: 'Transcribiendo…' });
           try {
             const bytes = fs.readFileSync(wavPath);
+            if (gen !== dictationGen) return;
             const secs = Math.max(0, (bytes.length - 44) / 32000);
             if (secs < 0.35) {
               phase = 'idle';
               broadcastStatus({ flash: true, flashLabel: 'Muy corto' });
               return;
             }
-            await processRecordedAudio({ path: wavPath, bytes, secs });
+            await processRecordedAudio({ path: wavPath, bytes, secs }, gen);
           } catch (e) {
+            if (gen !== dictationGen) return;
             setErrorState('Error leyendo audio', e.message, 'retry');
           }
         },
@@ -743,10 +825,20 @@ function createMainWindow(startHidden) {
       mainWin.hide();
     }
   });
+  mainWin.webContents.on('render-process-gone', () => {
+    if (phase === 'rec' || phase === 'busy') {
+      dictationGen++;
+      abortActiveNetwork();
+      phase = 'idle';
+      usingWebAudio = false;
+      lockedHandsFree = false;
+    }
+  });
   mainWin.on('closed', () => { mainWin = null; });
 }
 
 function createOverlayWindow() {
+  overlayReady = false;
   overlayWin = new BrowserWindow({
     width: OVERLAY_W,
     height: OVERLAY_H,
@@ -775,8 +867,19 @@ function createOverlayWindow() {
   } catch {}
   overlayWin.setIgnoreMouseEvents(true, { forward: false });
   overlayWin.loadFile(path.join(RENDERER_DIR, 'overlay.html'));
-  overlayWin.once('ready-to-show', () => updateOverlayPosition());
-  overlayWin.on('closed', () => { overlayWin = null; });
+  overlayWin.webContents.once('did-finish-load', () => {
+    overlayReady = true;
+    updateOverlayPosition();
+    if (pendingOverlayPayload) {
+      const payload = pendingOverlayPayload;
+      pendingOverlayPayload = null;
+      sendOverlay('tinta:overlay', payload);
+    }
+  });
+  overlayWin.on('closed', () => {
+    overlayWin = null;
+    overlayReady = false;
+  });
 }
 
 function setupIpc() {
@@ -897,8 +1000,12 @@ function setupIpc() {
     state.dict = merged.nextDict;
     state = store.saveState(state);
 
-    clipboard.writeText(nextText);
-    await platform.writeClipboard(nextText).catch(() => {});
+    if (IS_WIN) {
+      await platform.writeClipboard(nextText).catch(() => {});
+    } else {
+      clipboard.writeText(nextText);
+      await platform.writeClipboard(nextText).catch(() => {});
+    }
 
     const undoToken = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     lastEditUndo = { token: undoToken, t, prevOut, prevWords, prevDict };
@@ -921,8 +1028,12 @@ function setupIpc() {
     }
     state.dict = prevDict;
     state = store.saveState(state);
-    clipboard.writeText(prevOut);
-    platform.writeClipboard(prevOut).catch(() => {});
+    if (IS_WIN) {
+      platform.writeClipboard(prevOut).catch(() => {});
+    } else {
+      clipboard.writeText(prevOut);
+      platform.writeClipboard(prevOut).catch(() => {});
+    }
     sendMain('tinta:state', state);
     return { ok: true, item };
   });
@@ -954,13 +1065,18 @@ function setupIpc() {
   });
 
   ipcMain.handle('platform:copy', (_, text) => {
-    clipboard.writeText(String(text || ''));
-    return platform.writeClipboard(String(text || ''));
+    const val = String(text || '');
+    if (IS_WIN) return platform.writeClipboard(val);
+    clipboard.writeText(val);
+    return platform.writeClipboard(val);
   });
 
   ipcMain.handle('platform:testPaste', () => {
+    clearTimeout(testPasteTimer);
     toast('Coloca el cursor en cualquier otra app: pegando en 3 segundos…', 'info');
-    setTimeout(async () => {
+    testPasteTimer = setTimeout(async () => {
+      testPasteTimer = null;
+      if (quitting) return;
       const pr = await platform.pasteText('Prueba de pegado de Tinta: todo funciona correctamente.', {
         pasteShortcut: state.cfg.pasteShortcut,
         restoreClipboard: state.cfg.restoreClipboard,
@@ -1012,8 +1128,6 @@ function setupIpc() {
   });
 
   ipcMain.handle('dictation:toggle', () => toggleDictation());
-  ipcMain.handle('dictation:start', () => startDictation());
-  ipcMain.handle('dictation:stop', () => stopDictation());
   ipcMain.handle('dictation:cancel', () => cancelDictation());
   ipcMain.handle('dictation:dismissError', () => {
     if (phase === 'error') {
@@ -1025,13 +1139,15 @@ function setupIpc() {
   });
   ipcMain.handle('dictation:webAudioWav', async (_, { bytes, secs }) => {
     if (phase !== 'busy') return;
+    const gen = dictationGen;
     try {
       const buf = Buffer.from(bytes);
       fs.mkdirSync(store.TMP_DIR, { recursive: true, mode: 0o700 });
       const wavPath = path.join(store.TMP_DIR, 'webaudio-rec.wav');
       fs.writeFileSync(wavPath, buf, { mode: 0o600 });
-      await processRecordedAudio({ path: wavPath, bytes: buf, secs: Number(secs) || 0 });
+      await processRecordedAudio({ path: wavPath, bytes: buf, secs: Number(secs) || 0 }, gen);
     } catch (e) {
+      if (gen !== dictationGen) return;
       setErrorState('Error preparando audio', e.message, 'retry');
     }
   });
@@ -1117,7 +1233,6 @@ function setupIpc() {
     }
   });
 
-  ipcMain.handle('logs:get', () => logs);
   ipcMain.handle('logs:clear', () => { logs = []; return true; });
 }
 
@@ -1130,7 +1245,6 @@ app.whenReady().then(async () => {
   caps = await platform.probe();
 
   createMainWindow(startHidden);
-  createOverlayWindow();
   screen.on('display-metrics-changed', updateOverlayPosition);
   screen.on('display-added', updateOverlayPosition);
   screen.on('display-removed', updateOverlayPosition);
@@ -1154,6 +1268,15 @@ app.whenReady().then(async () => {
 
 app.on('before-quit', () => {
   quitting = true;
+  dictationGen++;
+  abortActiveNetwork();
+  clearTimeout(overlayTimer);
+  clearTimeout(overlayDestroyTimer);
+  clearTimeout(testPasteTimer);
+  screen.removeListener('display-metrics-changed', updateOverlayPosition);
+  screen.removeListener('display-added', updateOverlayPosition);
+  screen.removeListener('display-removed', updateOverlayPosition);
+  destroyOverlayWindow();
   hotkeys.stop();
   audio.cancel();
   platform.dispose();

@@ -71,6 +71,18 @@ static void handle_sig(int sig) {
     g_running = 0;
 }
 
+static void install_sig_handlers(void) {
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = handle_sig;
+    sigemptyset(&sa.sa_mask);
+    /* No SA_RESTART so SIGTERM/SIGINT interrupt poll() and fgets() immediately. */
+    sa.sa_flags = 0;
+    sigaction(SIGTERM, &sa, NULL);
+    sigaction(SIGINT, &sa, NULL);
+    signal(SIGPIPE, SIG_IGN);
+}
+
 static uint64_t now_ms(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -294,9 +306,7 @@ static int cmd_probe(void) {
 }
 
 static int cmd_uinput_daemon(void) {
-    signal(SIGTERM, handle_sig);
-    signal(SIGINT, handle_sig);
-    signal(SIGPIPE, SIG_IGN);
+    install_sig_handlers();
 
     int fd = uinput_create();
     if (fd < 0) {
@@ -443,9 +453,7 @@ static int parse_keys(const char *s, int *out, int max_out) {
 }
 
 static int cmd_watch(int argc, char **argv) {
-    signal(SIGTERM, handle_sig);
-    signal(SIGINT, handle_sig);
-    signal(SIGPIPE, SIG_IGN);
+    install_sig_handlers();
 
     const char *keys_arg = NULL;
     bool hands_free = true;

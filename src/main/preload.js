@@ -30,8 +30,6 @@ contextBridge.exposeInMainWorld('tinta', {
   startMicTest: () => ipcRenderer.invoke('audio:testStart'),
   stopMicTest: () => ipcRenderer.invoke('audio:testStop'),
   toggleDictation: () => ipcRenderer.invoke('dictation:toggle'),
-  startDictation: () => ipcRenderer.invoke('dictation:start'),
-  stopDictation: () => ipcRenderer.invoke('dictation:stop'),
   cancelDictation: () => ipcRenderer.invoke('dictation:cancel'),
   dismissError: () => ipcRenderer.invoke('dictation:dismissError'),
   reportWebAudioError: (message) => ipcRenderer.invoke('dictation:webAudioError', message),
@@ -43,7 +41,6 @@ contextBridge.exposeInMainWorld('tinta', {
   setTheme: (theme) => ipcRenderer.invoke('window:setTheme', theme),
   exportData: (format) => ipcRenderer.invoke('data:export', format),
   importDictionary: () => ipcRenderer.invoke('dict:import'),
-  getLogs: () => ipcRenderer.invoke('logs:get'),
   clearLogs: () => ipcRenderer.invoke('logs:clear'),
 
   onState: (cb) => subscribe('tinta:state', cb),

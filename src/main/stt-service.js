@@ -2,20 +2,32 @@
 
 const fs = require('fs');
 const { buildWhisperPrompt } = require('../shared/spanish-nlp');
-const { normalizeEngine } = require('../shared/core');
 
 function normalizeBaseUrl(url, fallback) {
   const raw = String(url || fallback).trim().replace(/\/+$/, '');
   return raw || fallback;
 }
 
-async function fetchWithTimeout(url, options, timeoutMs = 45000) {
+async function fetchWithTimeout(url, options, timeoutMs = 45000, externalSignal = null) {
   const ac = new AbortController();
+  let onExtAbort = null;
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      const err = new Error('Solicitud cancelada');
+      err.name = 'AbortError';
+      throw err;
+    }
+    onExtAbort = () => ac.abort();
+    externalSignal.addEventListener('abort', onExtAbort, { once: true });
+  }
   const timer = setTimeout(() => ac.abort(), timeoutMs);
   try {
     return await fetch(url, { ...options, signal: ac.signal });
   } finally {
     clearTimeout(timer);
+    if (externalSignal && onExtAbort) {
+      externalSignal.removeEventListener('abort', onExtAbort);
+    }
   }
 }
 
@@ -108,7 +120,7 @@ function parseVerboseWhisperResponse(rawBody) {
   };
 }
 
-async function transcribeGroq(wavBuffer, cfg, dictEntries) {
+async function transcribeGroq(wavBuffer, cfg, dictEntries, opts = {}) {
   const key = String(cfg.groqKey || '').trim();
   if (!key) throw new Error('Falta la clave API de Groq. Añádela en Ajustes.');
   const model = String(cfg.groqModel || 'whisper-large-v3-turbo').trim();
@@ -127,7 +139,7 @@ async function transcribeGroq(wavBuffer, cfg, dictEntries) {
     method: 'POST',
     headers: { Authorization: `Bearer ${key}` },
     body: form,
-  }, 60000);
+  }, 60000, opts.signal || null);
 
   const rateLimit = parseRateLimitHeaders(res.headers, model);
   const body = (await res.text()).trim();
@@ -148,7 +160,7 @@ async function transcribeGroq(wavBuffer, cfg, dictEntries) {
   return { ...parseVerboseWhisperResponse(body), rateLimit };
 }
 
-async function transcribeOpenAI(wavBuffer, cfg, dictEntries) {
+async function transcribeOpenAI(wavBuffer, cfg, dictEntries, opts = {}) {
   const base = normalizeBaseUrl(cfg.openaiBaseUrl, 'https://api.openai.com/v1');
   const key = String(cfg.openaiKey || '').trim();
   const model = String(cfg.openaiModel || 'whisper-1').trim();
@@ -170,7 +182,7 @@ async function transcribeOpenAI(wavBuffer, cfg, dictEntries) {
     method: 'POST',
     headers,
     body: form,
-  }, 60000);
+  }, 60000, opts.signal || null);
 
   const body = (await res.text()).trim();
   if (!res.ok) {
@@ -184,17 +196,17 @@ async function transcribeOpenAI(wavBuffer, cfg, dictEntries) {
   return { ...parseVerboseWhisperResponse(body), rateLimit: null };
 }
 
-async function transcribeDetailed(input, cfg, dictEntries) {
+async function transcribeDetailed(input, cfg, dictEntries, opts = {}) {
   const wavBuf = input.bytes ? Buffer.from(input.bytes) : fs.readFileSync(input.path);
-  const engine = cfg.engine === 'local' ? 'groq' : cfg.engine;
-  if (engine === 'groq') return transcribeGroq(wavBuf, cfg, dictEntries);
-  if (engine === 'openai') return transcribeOpenAI(wavBuf, cfg, dictEntries);
-  if (normalizeEngine(cfg.engine) === 'groq' && !cfg.engine) return transcribeGroq(wavBuf, cfg, dictEntries);
+  if (!cfg.engine || cfg.engine === 'local' || cfg.engine === 'groq') {
+    return transcribeGroq(wavBuf, cfg, dictEntries, opts);
+  }
+  if (cfg.engine === 'openai') return transcribeOpenAI(wavBuf, cfg, dictEntries, opts);
   throw new Error(`Motor desconocido: ${cfg.engine}`);
 }
 
-async function transcribe(input, cfg, dictEntries) {
-  const res = await transcribeDetailed(input, cfg, dictEntries);
+async function transcribe(input, cfg, dictEntries, opts = {}) {
+  const res = await transcribeDetailed(input, cfg, dictEntries, opts);
   return res.text;
 }
 
@@ -227,4 +239,5 @@ module.exports = {
   parseRateLimitHeaders,
   testGroqConnection,
   normalizeBaseUrl,
+  fetchWithTimeout,
 };

@@ -7,27 +7,32 @@ const cp = require('child_process');
 
 const HOLD_PS = `param([string]$Keys,[string]$Out,[string]$Mic,[string]$Lock)
 $cs=@'
-using System; using System.Collections.Generic; using System.Diagnostics; using System.Runtime.InteropServices; using System.Text; using System.Threading; using System.Windows.Forms;
+using System; using System.Collections.Generic; using System.Diagnostics; using System.Runtime.InteropServices; using System.Text; using System.Threading;
 public static class KH {
  delegate IntPtr Proc(int n, IntPtr w, IntPtr l);
  [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr h; public uint m; public IntPtr w; public IntPtr l; public uint t; public int x; public int y; }
  [DllImport("user32.dll",SetLastError=true)] static extern IntPtr SetWindowsHookEx(int id, Proc p, IntPtr mod, uint tid);
+ [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr h);
  [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int n, IntPtr w, IntPtr l);
  [DllImport("user32.dll")] static extern int GetMessage(out MSG m, IntPtr h, uint a, uint b);
  [DllImport("user32.dll")] static extern bool TranslateMessage(ref MSG m);
  [DllImport("user32.dll")] static extern IntPtr DispatchMessage(ref MSG m);
+ [DllImport("user32.dll")] static extern bool PostThreadMessage(uint tid, uint msg, IntPtr w, IntPtr l);
  [DllImport("user32.dll")] static extern bool GetKeyboardState(byte[] st);
  [DllImport("user32.dll")] static extern int ToUnicode(uint vk, uint scan, byte[] st, StringBuilder outBuf, int cch, uint flags);
  [DllImport("user32.dll")] static extern short GetKeyState(int vk);
+ [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
  [DllImport("kernel32.dll",CharSet=CharSet.Unicode)] static extern IntPtr GetModuleHandle(string n);
- static Proc proc; static IntPtr hook;
+ [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+ static Proc proc; static IntPtr hook; static uint hookTid=0; static Thread hookThread;
  static HashSet<int> keys=new HashSet<int>(); static HashSet<int> down=new HashSet<int>(); static HashSet<int> swallowed=new HashSet<int>();
  static AutoResetEvent evt=new AutoResetEvent(false);
  static object gate=new object(); static Queue<bool> edges=new Queue<bool>(); static Queue<string> corrQ=new Queue<string>();
  static volatile bool obsOn=false; static int obsUntil=0; static int obsBs=0; static int obsMinBs=2; static int obsMaxBs=24; static bool obsTyping=false; static StringBuilder obsBuf=new StringBuilder();
- public static volatile bool Active; public static volatile bool Ready; static int last=Environment.TickCount;
+ public static volatile bool Active; public static volatile bool Ready; public static volatile bool Running=true; static int last=Environment.TickCount;
  public static int IdleMs(){ return unchecked(Environment.TickCount-last); }
- public static void WaitEvent(int ms){ evt.WaitOne(ms); }
+ public static int ElapsedMs(int start){ return unchecked(Environment.TickCount-start); }
+ public static void WaitEvent(int ms){ try{ if(Running) evt.WaitOne(ms); }catch(ObjectDisposedException){} }
  public static bool TryDequeueEdge(out bool val){ lock(gate){ if(edges.Count>0){ val=edges.Dequeue(); return true; } } val=Active; return false; }
  public static bool TryDequeueCorrection(out string val){ lock(gate){ if(corrQ.Count>0){ val=corrQ.Dequeue(); return true; } } val=null; return false; }
  public static void StartObserve(int durationMs, int wordLen){
@@ -38,20 +43,29 @@ public static class KH {
   }
  }
  public static void StopObserve(){ lock(gate){ obsOn=false; obsTyping=false; obsBs=0; obsBuf.Clear(); } }
- public static void Reset(){ lock(gate){ down.Clear(); swallowed.Clear(); edges.Clear(); Active=false; obsOn=false; } evt.Set(); }
+ public static void Reset(){ lock(gate){ down.Clear(); swallowed.Clear(); edges.Clear(); Active=false; obsOn=false; } try{ evt.Set(); }catch(ObjectDisposedException){} }
+ public static void Stop(){
+  if(!Running) return;
+  Running=false;
+  uint tid=hookTid;
+  if(tid!=0) PostThreadMessage(tid, 0x0012, IntPtr.Zero, IntPtr.Zero);
+  try{ evt.Set(); }catch(ObjectDisposedException){}
+  if(hookThread!=null && hookThread.IsAlive){ try{ hookThread.Join(500); }catch(Exception){} }
+  try{ evt.Dispose(); }catch(Exception){}
+ }
  static bool IsMod(int v){ return (v>=0xA0&&v<=0xA5)||v==0x5B||v==0x5C||(v>=0x10&&v<=0x12); }
  static void HandleObserve(int vk, uint scan){
   lock(gate){
    if(!obsOn) return;
    if(unchecked(Environment.TickCount-obsUntil)>0){ obsOn=false; obsBuf.Clear(); return; }
-   if(vk==0x1B||vk==0x09||((GetKeyState(0x11)&0x8000)!=0)||((GetKeyState(0x12)&0x8000)!=0)){ obsOn=false; obsBuf.Clear(); return; }
+   if(vk==0x1B||vk==0x09||((GetAsyncKeyState(0x11)&0x8000)!=0)||((GetAsyncKeyState(0x12)&0x8000)!=0)){ obsOn=false; obsBuf.Clear(); return; }
    if(vk==0x08){
     if(obsTyping){ if(obsBuf.Length>0) obsBuf.Length--; else { obsTyping=false; obsBs++; } }
     else { obsBs++; if(obsBs>obsMaxBs){ obsOn=false; obsBuf.Clear(); } }
     return;
    }
    if(vk==0x0D||vk==0x20){
-    if(obsTyping && obsBuf.Length>=2){ corrQ.Enqueue(obsBuf.ToString()); obsOn=false; obsBuf.Clear(); evt.Set(); }
+    if(obsTyping && obsBuf.Length>=2){ corrQ.Enqueue(obsBuf.ToString()); obsOn=false; obsBuf.Clear(); try{ evt.Set(); }catch(ObjectDisposedException){} }
     else { obsOn=false; obsBuf.Clear(); }
     return;
    }
@@ -59,10 +73,11 @@ public static class KH {
    if(obsBs>=obsMinBs && obsBs<=obsMaxBs){
     byte[] st=new byte[256];
     if(GetKeyboardState(st)){
-     if((GetKeyState(0x10)&0x8000)!=0) st[0x10]=0x80;
-     if((GetKeyState(0x14)&0x0001)!=0) st[0x14]=0x01;
+     if((GetAsyncKeyState(0x10)&0x8000)!=0) st[0x10]=0x80; else st[0x10]=0;
+     if((GetKeyState(0x14)&0x0001)!=0) st[0x14]=0x01; else st[0x14]=0;
      StringBuilder sb=new StringBuilder(4);
-     int r=ToUnicode((uint)vk,scan,st,sb,sb.Capacity,0);
+     // Flag 0x04 avoids mutating active OS dead-key state (e.g. Spanish acute accents).
+     int r=ToUnicode((uint)vk,scan,st,sb,sb.Capacity,0x04);
      if(r>0){
       for(int i=0;i<r;i++){
        char ch=sb[i];
@@ -71,7 +86,7 @@ public static class KH {
         obsBuf.Append(ch);
         if(obsBuf.Length>40){ obsOn=false; obsBuf.Clear(); return; }
        } else {
-        if(obsTyping && obsBuf.Length>=2){ corrQ.Enqueue(obsBuf.ToString()); evt.Set(); }
+        if(obsTyping && obsBuf.Length>=2){ corrQ.Enqueue(obsBuf.ToString()); try{ evt.Set(); }catch(ObjectDisposedException){} }
         obsOn=false; obsBuf.Clear(); return;
        }
       }
@@ -95,7 +110,7 @@ public static class KH {
       if(dn){ last=Environment.TickCount; down.Add(vk); if(!IsMod(vk)){ bool others=true; foreach(int k in keys){ if(k!=vk && !down.Contains(k)) others=false; } if(others){ swallowed.Add(vk); swallow=true; } } }
       else if(up){ down.Remove(vk); if(swallowed.Remove(vk)) swallow=true; }
       bool all=true; foreach(int k in keys){ if(!down.Contains(k)) all=false; }
-      if(all!=Active){ lock(gate){ Active=all; edges.Enqueue(all); if(all) obsOn=false; } evt.Set(); }
+      if(all!=Active){ lock(gate){ Active=all; edges.Enqueue(all); if(all) obsOn=false; } try{ evt.Set(); }catch(ObjectDisposedException){} }
       if(swallow) return (IntPtr)1;
      }
     }
@@ -108,28 +123,33 @@ public static class KH {
   Thread cmdT=new Thread(delegate(){
    try{
     string line;
-    while((line=Console.In.ReadLine())!=null){
+    while(Running && (line=Console.In.ReadLine())!=null){
      line=line.Trim();
      if(line.StartsWith("OBS|")){
       string[] p=line.Split('|');
       int ms=8000; int wl=0;
       if(p.Length>=3 && int.TryParse(p[1],out ms) && int.TryParse(p[2],out wl)) StartObserve(ms,wl);
      } else if(line=="CLEAR"){ StopObserve(); }
+     else if(line=="EXIT"){ break; }
     }
    }catch(Exception){}
+   Stop();
   });
   cmdT.IsBackground=true; cmdT.Start();
-  Thread t=new Thread(delegate(){
+  hookThread=new Thread(delegate(){
+   hookTid=GetCurrentThreadId();
    proc=Cb; hook=SetWindowsHookEx(13,proc,GetModuleHandle(Process.GetCurrentProcess().MainModule.ModuleName),0); Ready=(hook!=IntPtr.Zero);
-   MSG m; while(GetMessage(out m,IntPtr.Zero,0,0)>0){ TranslateMessage(ref m); DispatchMessage(ref m); }
+   MSG m;
+   while(Running && GetMessage(out m,IntPtr.Zero,0,0)>0){ TranslateMessage(ref m); DispatchMessage(ref m); }
+   if(hook!=IntPtr.Zero){ UnhookWindowsHookEx(hook); hook=IntPtr.Zero; }
   });
-  t.IsBackground=true; t.Start();
+  hookThread.IsBackground=true; hookThread.Start();
  }
 }
 '@
 $enc=New-Object System.Text.UTF8Encoding($false)
 try{ [Console]::OutputEncoding=$enc; [Console]::InputEncoding=$enc }catch{}
-Add-Type -ReferencedAssemblies System.Windows.Forms -TypeDefinition $cs
+Add-Type -TypeDefinition $cs
 $sig='[DllImport("winmm.dll",CharSet=CharSet.Unicode)] public static extern int mciSendString(string c, System.Text.StringBuilder r, int l, IntPtr h); [DllImport("winmm.dll")] public static extern int waveInGetNumDevs(); [DllImport("winmm.dll",CharSet=CharSet.Unicode)] public static extern int waveInGetDevCaps(IntPtr id, byte[] caps, int size); [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int k);'
 Add-Type -MemberDefinition $sig -Name W -Namespace M
 $z=[IntPtr]::Zero
@@ -151,7 +171,7 @@ $hook=[KH]::Ready
 Write-Output ('ready|hook='+([int]$hook))
 $on=$false;$locked=$false;$stopNext=$false;$prevA=$false;$t0=0;$lastTap=-100000
 Warm
-while($true){
+while([KH]::Running){
   $edge=$false
   if($hook){ $hasEdge=[KH]::TryDequeueEdge([ref]$edge); $a=$edge } else { $hasEdge=$false; $a=$true; foreach($k in $ks){ if(([M.W]::GetAsyncKeyState($k) -band 0x8000) -eq 0){ $a=$false; break } } }
   if($a -and $on -and -not $locked -and $hook -and [KH]::IdleMs() -gt 2500){ [KH]::Reset(); $a=$false; $hasEdge=$false }
@@ -166,8 +186,8 @@ while($true){
       [void][M.W]::mciSendString('close h',$null,0,$z)
       Write-Output 'SAVED'; Warm; $on=$false; $locked=$false; $stopNext=$false
     } } elseif($on){
-      $held=$now-$t0
-      if($Lock -eq '1' -and $held -lt 320 -and ($now-$lastTap) -lt 650){
+      $held=[KH]::ElapsedMs($t0)
+      if($Lock -eq '1' -and $held -lt 320 -and [KH]::ElapsedMs($lastTap) -lt 650){
         $locked=$true; $lastTap=-100000; Write-Output 'LOCKED'
       } else {
         if($held -lt 320){ $lastTap=$now }
@@ -185,17 +205,29 @@ while($true){
     if(-not $hasEdge){ [KH]::WaitEvent(500) }
   } else { Start-Sleep -Milliseconds 25 }
 }
+try{ [void][M.W]::mciSendString('stop h',$null,0,$z) }catch{}
+try{ [void][M.W]::mciSendString('close h',$null,0,$z) }catch{}
 `;
 
 const PASTE_PS = `param([string]$Spec)
 Add-Type -AssemblyName System.Windows.Forms
-Start-Sleep -Milliseconds 60
 if($Spec -eq 'ctrl+shift+v'){ [System.Windows.Forms.SendKeys]::SendWait('^+v') }
 elseif($Spec -eq 'shift+insert'){ [System.Windows.Forms.SendKeys]::SendWait('+{INSERT}') }
 elseif($Spec -eq 'ctrl+c'){ [System.Windows.Forms.SendKeys]::SendWait('^c') }
 elseif($Spec -eq 'enter'){ [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }
 else { [System.Windows.Forms.SendKeys]::SendWait('^v') }
 `;
+
+const _scriptCache = new Map();
+function ensureTempScript(filename, content) {
+  const fullPath = path.join(os.tmpdir(), filename);
+  if (_scriptCache.get(fullPath) === content && fs.existsSync(fullPath)) {
+    return fullPath;
+  }
+  fs.writeFileSync(fullPath, content, 'utf8');
+  _scriptCache.set(fullPath, content);
+  return fullPath;
+}
 
 const VK_MAP = {
   ControlLeft: 0xA2, ControlRight: 0xA3, AltLeft: 0xA4, AltRight: 0xA5,
@@ -235,6 +267,8 @@ class WinPlatform {
     this.onLog = onLog || (() => {});
     this.caps = null;
     this.hookProc = null;
+    this._clipRestoreTimer = null;
+    this._clipRestoreGen = 0;
   }
 
   getSessionInfo() {
@@ -259,7 +293,6 @@ class WinPlatform {
       injector: 'win32-sendkeys',
       audioBackend: 'winmm',
       bins: {},
-      localWhisperDetected: '',
     };
     return this.caps;
   }
@@ -313,7 +346,16 @@ class WinPlatform {
     return cb ? cb.readText() : '';
   }
 
+  _cancelPendingClipboardRestore() {
+    this._clipRestoreGen++;
+    if (this._clipRestoreTimer) {
+      clearTimeout(this._clipRestoreTimer);
+      this._clipRestoreTimer = null;
+    }
+  }
+
   async writeClipboard(text) {
+    this._cancelPendingClipboardRestore();
     const cb = getElectronClipboard();
     if (!cb) return false;
     cb.writeText(String(text ?? ''));
@@ -326,8 +368,7 @@ class WinPlatform {
   }
 
   async sendKeySpec(spec) {
-    const tmpScript = path.join(os.tmpdir(), 'tinta-paste.ps1');
-    fs.writeFileSync(tmpScript, PASTE_PS, 'utf8');
+    const tmpScript = ensureTempScript('tinta-paste.ps1', PASTE_PS);
     return new Promise((resolve) => {
       cp.execFile(
         'powershell.exe',
@@ -342,6 +383,7 @@ class WinPlatform {
     const restore = opts.restoreClipboard !== false;
     const prev = restore ? await this.readClipboard().catch(() => null) : null;
     await this.writeClipboard(text);
+    const restoreGen = this._clipRestoreGen;
     await sleep(60);
     const spec = await this.resolvePasteShortcut(opts.pasteShortcut || 'auto');
     const injected = await this.sendKeySpec(spec);
@@ -349,8 +391,13 @@ class WinPlatform {
       await sleep(70);
       await this.sendKeySpec('enter');
     }
-    if (injected.ok && restore && prev !== null && prev !== text) {
-      setTimeout(() => { this.writeClipboard(prev).catch(() => {}); }, 450);
+    if (injected.ok && restore && prev !== null && prev !== text && restoreGen === this._clipRestoreGen) {
+      this._clipRestoreTimer = setTimeout(() => {
+        this._clipRestoreTimer = null;
+        if (restoreGen !== this._clipRestoreGen) return;
+        const cb = getElectronClipboard();
+        if (cb) cb.writeText(String(prev));
+      }, 450);
     }
     return { ok: injected.ok, clipboardOnly: !injected.ok, method: injected.method, shortcut: spec };
   }
@@ -387,8 +434,7 @@ class WinPlatform {
     this.stopWinHook();
     const vks = (codes || []).map(vkOf).filter(Boolean);
     if (!vks.length) return false;
-    const sp = path.join(os.tmpdir(), 'tinta-hold.ps1');
-    fs.writeFileSync(sp, HOLD_PS, 'utf8');
+    const sp = ensureTempScript('tinta-hold.ps1', HOLD_PS);
     const p = cp.spawn(
       'powershell.exe',
       [
@@ -436,8 +482,16 @@ class WinPlatform {
 
   stopWinHook() {
     if (this.hookProc) {
-      try { this.hookProc.kill('SIGTERM'); } catch {}
+      const p = this.hookProc;
       this.hookProc = null;
+      try {
+        if (p.stdin && p.stdin.writable) p.stdin.end('EXIT\n');
+      } catch {}
+      const killer = setTimeout(() => {
+        try { p.kill('SIGTERM'); } catch {}
+      }, 400);
+      if (typeof killer.unref === 'function') killer.unref();
+      p.once('exit', () => clearTimeout(killer));
     }
   }
 
@@ -452,8 +506,9 @@ class WinPlatform {
   }
 
   dispose() {
+    this._cancelPendingClipboardRestore();
     this.stopWinHook();
   }
 }
 
-module.exports = { WinPlatform, vkOf };
+module.exports = { WinPlatform, vkOf, HOLD_PS, PASTE_PS };

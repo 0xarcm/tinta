@@ -306,6 +306,11 @@ class AudioService {
     this.testing = false;
     if (p) {
       try { p.kill('SIGTERM'); } catch {}
+      const killer = setTimeout(() => {
+        try { p.kill('SIGKILL'); } catch {}
+      }, 500);
+      if (typeof killer.unref === 'function') killer.unref();
+      p.once('close', () => clearTimeout(killer));
     }
     this.onLevel(0);
   }

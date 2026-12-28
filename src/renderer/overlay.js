@@ -19,6 +19,7 @@
   let currentPhase = 'idle';
   let liveLevel = 0;
   let rafId = null;
+  let lastDrawTs = 0;
   let isVisible = false;
   let recStartTs = 0;
   let lastSecShown = -1;
@@ -32,8 +33,8 @@
 
   function renderBarsStatic() {
     bars.forEach((el, idx) => {
-      const h = currentPhase === 'rec' ? Math.round(3 + weights[idx] * 6) : 3;
-      el.style.height = `${h}px`;
+      const sy = currentPhase === 'rec' ? (0.18 + weights[idx] * 0.34) : 0.18;
+      el.style.transform = `scaleY(${sy.toFixed(3)})`;
     });
   }
 
@@ -52,6 +53,7 @@
       cancelAnimationFrame(rafId);
       rafId = null;
     }
+    lastDrawTs = 0;
   }
 
   function tick(ts) {
@@ -60,22 +62,26 @@
       renderBarsStatic();
       return;
     }
-    const nowMs = Date.now();
-    updateTimer(nowMs);
+    // Cap animation updates to ~30 fps and use GPU-composited scaleY to avoid layout reflows.
+    if (lastDrawTs > 0 && ts - lastDrawTs < 30) {
+      rafId = requestAnimationFrame(tick);
+      return;
+    }
+    lastDrawTs = ts;
+    updateTimer(Date.now());
 
-    // Subtle breathing floor only so live capture feels responsive during short pauses,
-    // combined with exponential easing on actual mic level.
     const floor = 0.14 + 0.08 * Math.sin(ts / 260);
     const targetPeak = Math.max(floor, liveLevel);
 
     for (let i = 0; i < bars.length; i++) {
       const wave = 0.8 + 0.2 * Math.sin(ts / 140 + i * 0.72);
       const goal = Math.min(1, targetPeak * weights[i] * wave);
-      const rate = goal > smoothed[i] ? 0.45 : 0.18;
+      const rate = goal > smoothed[i] ? 0.55 : 0.28;
       smoothed[i] += (goal - smoothed[i]) * rate;
-      bars[i].style.height = `${Math.round(3 + smoothed[i] * 16)}px`;
+      const sy = 0.17 + smoothed[i] * 0.83;
+      bars[i].style.transform = `scaleY(${sy.toFixed(3)})`;
     }
-    liveLevel *= 0.84;
+    liveLevel *= 0.78;
     rafId = requestAnimationFrame(tick);
   }
 
@@ -136,12 +142,18 @@
     ensureLoop();
   }
 
+  const unsubs = [];
   if (window.tinta) {
-    window.tinta.onLevel((lv) => {
+    unsubs.push(window.tinta.onLevel((lv) => {
       const n = Math.max(0, Math.min(1, Number(lv) || 0));
       if (n > liveLevel) liveLevel = n;
-    });
-    window.tinta.onOverlayUpdate(applyOverlayState);
+    }));
+    unsubs.push(window.tinta.onOverlayUpdate(applyOverlayState));
   }
   reducedMotion.addEventListener?.('change', ensureLoop);
+  window.addEventListener('pagehide', () => {
+    stopLoop();
+    unsubs.forEach((fn) => { if (typeof fn === 'function') fn(); });
+    reducedMotion.removeEventListener?.('change', ensureLoop);
+  }, { once: true });
 })();
