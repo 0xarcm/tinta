@@ -1,7 +1,7 @@
 {
   "name": "tinta",
   "productName": "Tinta",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Del habla al papel, en castellano. Dictado por voz para Windows y Linux.",
   "main": "src/main/main.js",
   "author": "0xarcm",
@@ -35,8 +35,18 @@
     },
     "win": {
       "target": [
-        { "target": "nsis", "arch": ["x64"] },
-        { "target": "zip", "arch": ["x64"] }
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
       ],
       "icon": "src/assets/icon.ico",
       "signAndEditExecutable": true
