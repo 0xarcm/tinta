@@ -4,15 +4,15 @@
   "version": "1.0.0",
   "description": "Del habla al papel, en castellano. Dictado por voz para Windows y Linux.",
   "main": "src/main/main.js",
-  "author": "marcg1742",
+  "author": "0xarcm",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/marcg1742/tinta.git"
+    "url": "https://github.com/0xarcm/tinta.git"
   },
-  "homepage": "https://github.com/marcg1742/tinta",
+  "homepage": "https://github.com/0xarcm/tinta",
   "bugs": {
-    "url": "https://github.com/marcg1742/tinta/issues"
+    "url": "https://github.com/0xarcm/tinta/issues"
   },
   "scripts": {
     "build:helper": "bash scripts/build-helper.sh",

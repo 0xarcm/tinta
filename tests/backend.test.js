@@ -12,8 +12,8 @@ const {
   computePeakAndRms,
   analyzeAudioEnergy,
 } = require('../src/main/audio-service');
-const { splitArgs, parseVerboseWhisperResponse, transcribeDetailed } = require('../src/main/stt-service');
-const { cleanModelOutput } = require('../src/main/llm-service');
+const { parseVerboseWhisperResponse, parseRateLimitHeaders, transcribeDetailed } = require('../src/main/stt-service');
+const { cleanModelOutput, runPrompt } = require('../src/main/llm-service');
 const nlp = require('../src/shared/spanish-nlp');
 const keymap = require('../src/shared/keymap');
 
@@ -37,13 +37,28 @@ test('computePeakAndRms returns bounded level in [0..1]', () => {
   assert.ok(lv > 0.8 && lv <= 1);
 });
 
-test('splitArgs safely parses quoted arguments without shell execution', () => {
-  assert.deepEqual(
-    splitArgs('whisper-cli -m "/home/user/mi modelo/ggml-turbo.bin" -l es -f "/tmp/audio 1.wav" -nt -np'),
-    ['whisper-cli', '-m', '/home/user/mi modelo/ggml-turbo.bin', '-l', 'es', '-f', '/tmp/audio 1.wav', '-nt', '-np']
-  );
-  // Injection characters stay literal inside a single arg
-  assert.deepEqual(splitArgs('echo "$(whoami)"'), ['echo', '$(whoami)']);
+test('parseRateLimitHeaders extracts Groq x-ratelimit-* and audio headers cleanly', () => {
+  const hdrs = new Headers({
+    'x-ratelimit-limit-requests': '100',
+    'x-ratelimit-remaining-requests': '70',
+    'x-ratelimit-reset-requests': '7h12m0s',
+    'x-ratelimit-limit-tokens': '8000',
+    'x-ratelimit-remaining-tokens': '7907',
+    'x-ratelimit-reset-tokens': '697ms',
+    'x-ratelimit-limit-audio-seconds': '7200',
+    'x-ratelimit-remaining-audio-seconds': '7100',
+    'x-ratelimit-reset-audio-seconds': '15m',
+  });
+  const snap = parseRateLimitHeaders(hdrs, 'openai/gpt-oss-20b');
+  assert.equal(snap.model, 'openai/gpt-oss-20b');
+  assert.equal(snap.limitRequests, 100);
+  assert.equal(snap.remainingRequests, 70);
+  assert.equal(snap.resetRequests, '7h12m0s');
+  assert.equal(snap.limitTokens, 8000);
+  assert.equal(snap.remainingTokens, 7907);
+  assert.equal(snap.limitAudioSeconds, 7200);
+  assert.equal(snap.remainingAudioSeconds, 7100);
+  assert.equal(parseRateLimitHeaders(new Headers(), 'x'), null);
 });
 
 test('cleanModelOutput removes accidental triple-quote wrapping', () => {
@@ -164,17 +179,33 @@ test('config-store persists atomically, normalizes overlayPos, and reads UTF-8 B
 
     const saved = store.saveState({
       ...initial,
-      cfg: { ...initial.cfg, groqKey: 'gsk_local_test', wake: 'Pluma', mode: 'email', overlayPos: 'top-right' },
-      hist: [{ t: 100, raw: 'hola', out: 'Hola.', words: 1, secs: 1.0, mode: 'email' }],
+      cfg: {
+        ...initial.cfg,
+        engine: 'local',
+        localCmd: 'whisper-cli',
+        localModelPath: '/tmp/m.bin',
+        groqKey: 'gsk_local_test',
+        wake: 'Pluma',
+        mode: 'email',
+        overlayPos: 'top-right',
+      },
+      hist: [{ t: 100, raw: 'hola', out: 'Hola.', words: 1, secs: 1.0, mode: 'formal' }],
       dict: [{ from: 'githab', to: 'GitHub', caseSensitive: false }],
       snips: [{ trigger: 'firma', text: 'Saludos' }],
+      groqLimits: { stt: { limitRequests: 100, remainingRequests: 80, resetRequests: '2h' }, llm: null },
     });
+    assert.equal(saved.cfg.engine, 'groq');
+    assert.equal(saved.cfg.mode, 'formal');
+    assert.equal('localCmd' in saved.cfg, false);
+    assert.equal('localModelPath' in saved.cfg, false);
     assert.equal(saved.cfg.overlayPos, 'top-center');
+    assert.equal(saved.groqLimits.stt.remainingRequests, 80);
 
     const reloaded = store.loadState();
     assert.equal(reloaded.cfg.groqKey, 'gsk_local_test');
     assert.equal(reloaded.cfg.wake, 'Pluma');
-    assert.equal(reloaded.cfg.mode, 'email');
+    assert.equal(reloaded.cfg.mode, 'formal');
+    assert.equal(reloaded.cfg.engine, 'groq');
     assert.equal(reloaded.cfg.overlayPos, 'top-center');
     assert.equal(reloaded.hist.length, 1);
     assert.equal(reloaded.dict[0].to, 'GitHub');
@@ -231,7 +262,7 @@ test('stt-service always injects Tinta, active wake word, and dictionary terms i
     });
   };
   try {
-    await transcribeDetailed(
+    const sttRes = await transcribeDetailed(
       { bytes: wav },
       { engine: 'groq', groqKey: 'gsk_test_prompt', lang: 'es', wake: 'Pluma' },
       [{ from: 'githab', to: 'GitHub' }, { from: 'tinta', to: 'tinta' }]
@@ -239,10 +270,39 @@ test('stt-service always injects Tinta, active wake word, and dictionary terms i
     assert.match(capturedPrompt, /\bTinta\b/);
     assert.match(capturedPrompt, /\bPluma\b/);
     assert.match(capturedPrompt, /\bGitHub\b/);
-    // Deduplicates case-insensitively so "Tinta" is not repeated twice
     assert.equal((capturedPrompt.match(/\btinta\b/gi) || []).length, 1);
+    assert.equal(sttRes.rateLimit, null);
+
+    // Verify llm-service captures Groq x-ratelimit-* headers and supports forceCommandFallback
+    global.fetch = async () => new Response(
+      JSON.stringify({ choices: [{ message: { content: 'Texto formal.' } }] }),
+      {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'x-ratelimit-limit-requests': '100',
+          'x-ratelimit-remaining-requests': '69',
+          'x-ratelimit-reset-requests': '5h',
+          'x-ratelimit-limit-tokens': '8000',
+          'x-ratelimit-remaining-tokens': '7500',
+          'x-ratelimit-reset-tokens': '1s',
+        },
+      }
+    );
+    const llmRes = await runPrompt('Hazlo formal', { cleanupPreset: 'none', groqKey: 'gsk_test_prompt' }, { forceCommandFallback: true });
+    assert.equal(llmRes.ok, true);
+    assert.equal(llmRes.text, 'Texto formal.');
+    assert.equal(llmRes.rateLimit.remainingRequests, 69);
+    assert.equal(llmRes.rateLimit.remainingTokens, 7500);
 
     capturedPrompt = '';
+    global.fetch = async (_url, opts) => {
+      capturedPrompt = String(opts.body.get('prompt') || '');
+      return new Response(JSON.stringify({ text: 'Oye Tinta, hazlo más formal.' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
     await transcribeDetailed(
       { bytes: wav },
       { engine: 'openai', openaiBaseUrl: 'https://example.test/v1', openaiKey: 'sk_test', lang: 'es' },

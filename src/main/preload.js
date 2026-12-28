@@ -43,7 +43,6 @@ contextBridge.exposeInMainWorld('tinta', {
   setTheme: (theme) => ipcRenderer.invoke('window:setTheme', theme),
   exportData: (format) => ipcRenderer.invoke('data:export', format),
   importDictionary: () => ipcRenderer.invoke('dict:import'),
-  pickModelFile: () => ipcRenderer.invoke('dialog:pickModel'),
   getLogs: () => ipcRenderer.invoke('logs:get'),
   clearLogs: () => ipcRenderer.invoke('logs:clear'),
 

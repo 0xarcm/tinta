@@ -2,7 +2,7 @@
   <img src="src/assets/icon.svg" width="64" height="64" alt="Tinta">
   <h1>Tinta</h1>
   <p>Del habla al papel, en castellano.</p>
-  <p><a href="https://github.com/marcg1742/tinta/releases/latest"><strong>Descargar última versión</strong></a></p>
+  <p><a href="https://github.com/0xarcm/tinta/releases/latest"><strong>Descargar última versión</strong></a></p>
 </div>
 
 <p align="center">
@@ -21,7 +21,7 @@
 
 Dictado por voz ligero para Windows y Linux: mantén un atajo global, habla con naturalidad y suelta para pegar el texto limpio donde esté el cursor.
 
-- **Pensado para castellano:** tildes, `ñ`, signos `¿?` y `¡!`, eliminación de muletillas, coma decimal opcional y estilos (`Limpio`, `Correo`, `Chat`, `Prompt IA`, `Apuntes`, `Formal`).
+- **Pensado para castellano:** tildes, `ñ`, signos `¿?` y `¡!`, eliminación de muletillas, coma decimal opcional y 5 perfiles claros (`Limpio`, `Formal`, `Apuntes`, `Prompt IA`, `Personalizado`).
 - **Diccionario vivo y atajos:** enseña nombres propios con edición inline en un clic (`Enter` guarda y copia con `Deshacer`) o activa el aprendizaje discreto tras pegar en Windows.
 - **Modo comandos por voz:** di «Oye Tinta, hazlo más formal» o «Tinta, resume esto» sin escucha en segundo plano. Solo se procesa el audio que tú dictas.
 - **Ligero en reposo:** interfaz monocroma sin ruido, cápsula flotante compacta arriba o abajo al centro y espera orientada a eventos en los atajos globales.
@@ -29,16 +29,16 @@ Dictado por voz ligero para Windows y Linux: mantén un atajo global, habla con 
 ## Instalación
 
 ### Windows
-1. Descarga `Tinta-Setup-*.exe` (o el portátil `Tinta-*-win.zip`) desde [Releases](https://github.com/marcg1742/tinta/releases/latest).
-2. Abre Tinta, añade tu clave gratuita de [Groq](https://console.groq.com/keys) (o elige Ollama / Whisper local en Ajustes) y dicta desde cualquier app.
+1. Descarga `Tinta-Setup-*.exe` (o el portátil `Tinta-*-win.zip`) desde [Releases](https://github.com/0xarcm/tinta/releases/latest).
+2. Abre Tinta, añade tu clave gratuita de [Groq](https://console.groq.com/keys) (o un servidor HTTP compatible con OpenAI en Ajustes) y dicta desde cualquier app.
 
 ### Linux
-1. Descarga `Tinta-*.AppImage` desde [Releases](https://github.com/marcg1742/tinta/releases/latest) y dale permiso de ejecución:
+1. Descarga `Tinta-*.AppImage` desde [Releases](https://github.com/0xarcm/tinta/releases/latest) y dale permiso de ejecución:
    ```bash
    chmod +x Tinta-*.AppImage
    ./Tinta-*.AppImage
    ```
-2. Añade tu clave gratuita de [Groq](https://console.groq.com/keys) (o configura Ollama / Whisper local en Ajustes).
+2. Añade tu clave gratuita de [Groq](https://console.groq.com/keys) (o un servidor HTTP compatible con OpenAI en Ajustes).
 
 ## Atajos
 

@@ -355,19 +355,32 @@ class WinPlatform {
     return { ok: injected.ok, clipboardOnly: !injected.ok, method: injected.method, shortcut: spec };
   }
 
-  async grabSelection() {
+  async grabSelectionDetailed() {
     const prev = await this.readClipboard().catch(() => '');
     await this.writeClipboard('');
-    await sleep(40);
+    // Wait briefly so modifier keys (e.g. Ctrl+Alt) finish releasing before sending Ctrl+C.
+    await sleep(90);
     const res = await this.sendKeySpec('ctrl+c');
     if (!res.ok) {
       if (prev) await this.writeClipboard(prev).catch(() => {});
-      return '';
+      return { text: '', ok: false, reason: 'ctrl+c falló' };
     }
-    await sleep(180);
-    const sel = (await this.readClipboard().catch(() => '')).trim();
+    let sel = '';
+    for (let i = 0; i < 10; i++) {
+      await sleep(35);
+      const cur = (await this.readClipboard().catch(() => '')).trim();
+      if (cur) {
+        sel = cur;
+        break;
+      }
+    }
     if (prev) await this.writeClipboard(prev).catch(() => {});
-    return sel;
+    return { text: sel, ok: true, reason: sel ? 'ok' : 'sin selección' };
+  }
+
+  async grabSelection() {
+    const r = await this.grabSelectionDetailed();
+    return r.text;
   }
 
   startWinHook(codes, handsFree, outWavPath, micName, handlers) {

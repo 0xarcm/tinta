@@ -285,12 +285,12 @@
             </div>
             <div class="toggles toggles-center">
               <label class="switch-row">
-                <span class="switch-copy">Mostrar píldora mientras dictas<small>Aparece centrada encima de otras apps sin robar el foco.</small></span>
+                <span class="switch-copy">Mostrar píldora al dictar<small>Flota centrada sin quitar el foco de tu app.</small></span>
                 <input type="checkbox" class="switch-input" id="overlay">
                 <span class="switch-track" aria-hidden="true"></span>
               </label>
               <label class="switch-row">
-                <span class="switch-copy">Sonido suave al empezar y terminar</span>
+                <span class="switch-copy">Sonido de inicio y fin<small>Un aviso breve al empezar y soltar.</small></span>
                 <input type="checkbox" class="switch-input" id="soundCue">
                 <span class="switch-track" aria-hidden="true"></span>
               </label>
@@ -302,15 +302,14 @@
           </div>
         </div>
 
-        <div class="card settings-card" data-search="motor voz transcripcion stt groq whisper clave api openai ollama llm limpieza modelo idioma muletillas comandos coma decimal diccionario aprender servidores">
+        <div class="card settings-card" data-search="motor voz transcripcion groq whisper clave api openai ollama llm limpieza modelo idioma muletillas comandos coma decimal diccionario aprender servidor cuota limite">
           <h2>Voz y limpieza</h2>
           <div class="grid-2">
             <div class="field">
-              <label for="engine">Motor de transcripción</label>
+              <label for="engine">Servicio de voz</label>
               <select id="engine">
-                <option value="groq">Groq Whisper (nube rápida)</option>
-                <option value="openai">OpenAI o servidor compatible</option>
-                <option value="local">Whisper local (CLI offline)</option>
+                <option value="groq">Groq (nube rápida, recomendado)</option>
+                <option value="openai">Servidor compatible con OpenAI</option>
               </select>
             </div>
             <div class="field">
@@ -318,24 +317,24 @@
               <select id="cleanupPreset"></select>
             </div>
             <div class="field">
-              <label for="groqKey">Clave API de Groq</label>
+              <label for="groqKey">Clave de Groq</label>
               <div class="inline-row">
                 <input id="groqKey" type="password" autocomplete="off" placeholder="gsk_...">
                 <button type="button" class="btn btn-secondary btn-sm" id="testGroqBtn">Probar</button>
               </div>
-              <small id="groqKeyStatus">Gratis en console.groq.com/keys. Se guarda solo en tu equipo.</small>
+              <small id="groqKeyStatus">Gratis en console.groq.com/keys. Solo se guarda en este equipo.</small>
             </div>
             <div class="field">
-              <label for="groqModel">Modelo Whisper en Groq</label>
+              <label for="groqModel">Precisión de transcripción</label>
               <select id="groqModel">
-                <option value="whisper-large-v3-turbo">whisper-large-v3-turbo (rápido)</option>
-                <option value="whisper-large-v3">whisper-large-v3 (máxima precisión)</option>
+                <option value="whisper-large-v3-turbo">Rápida (whisper-large-v3-turbo)</option>
+                <option value="whisper-large-v3">Máxima (whisper-large-v3)</option>
               </select>
             </div>
             <div class="field">
-              <label for="lang">Idioma principal</label>
+              <label for="lang">Idioma</label>
               <select id="lang">
-                <option value="es">Castellano / Español</option>
+                <option value="es">Castellano</option>
                 <option value="ca">Català</option>
                 <option value="gl">Galego</option>
                 <option value="eu">Euskara</option>
@@ -344,79 +343,83 @@
                 <option value="de">Alemán</option>
                 <option value="pt">Portugués</option>
                 <option value="it">Italiano</option>
-                <option value="auto">Automático</option>
+                <option value="auto">Detectar automáticamente</option>
               </select>
             </div>
             <div class="toggles">
               <label class="switch-row">
-                <span class="switch-copy">Limpieza con IA</span>
+                <span class="switch-copy">Limpieza con IA<small>Si la desactivas, obtienes el texto casi literal.</small></span>
                 <input type="checkbox" class="switch-input" id="aiClean">
                 <span class="switch-track" aria-hidden="true"></span>
               </label>
-              <label class="switch-row">
-                <span class="switch-copy">Signos ¿ y ¡ en modo offline</span>
-                <input type="checkbox" class="switch-input" id="openingMarks">
-                <span class="switch-track" aria-hidden="true"></span>
-              </label>
-              <label class="switch-row">
-                <span class="switch-copy">Quitar muletillas españolas</span>
-                <input type="checkbox" class="switch-input" id="removeSpanishFillers">
-                <span class="switch-track" aria-hidden="true"></span>
-              </label>
-              <label class="switch-row">
-                <span class="switch-copy">Comandos de voz (nueva línea, enter)</span>
-                <input type="checkbox" class="switch-input" id="voiceCommands">
-                <span class="switch-track" aria-hidden="true"></span>
-              </label>
-              <label class="switch-row">
-                <span class="switch-copy">Coma decimal española (3,5)</span>
-                <input type="checkbox" class="switch-input" id="decimalComma">
-                <span class="switch-track" aria-hidden="true"></span>
-              </label>
               <label class="switch-row" data-os="win">
-                <span class="switch-copy">Aprender correcciones tras pegar (8 s)<small>Si borras la última palabra pegada y la reescribes, propone guardarla en tu diccionario.</small></span>
+                <span class="switch-copy">Aprender correcciones tras pegar<small>Si corriges la última palabra en 8 s, propone guardarla.</small></span>
                 <input type="checkbox" class="switch-input" id="autoDictLearn">
                 <span class="switch-track" aria-hidden="true"></span>
               </label>
             </div>
           </div>
 
+          <div class="groq-limits-panel" id="settingsGroqLimits" hidden>
+            <span class="caption" id="settingsGroqLimitsTxt"></span>
+          </div>
+
           <details class="fold">
-            <summary>Servidores personalizados y Whisper local</summary>
+            <summary>Opciones de texto</summary>
+            <div class="fold-body">
+              <div class="toggles toggles-grid">
+                <label class="switch-row">
+                  <span class="switch-copy">Signos ¿ y ¡<small>Añade apertura en preguntas y exclamaciones.</small></span>
+                  <input type="checkbox" class="switch-input" id="openingMarks">
+                  <span class="switch-track" aria-hidden="true"></span>
+                </label>
+                <label class="switch-row">
+                  <span class="switch-copy">Quitar muletillas<small>Elimina «eh», «em», «o sea» y pausas.</small></span>
+                  <input type="checkbox" class="switch-input" id="removeSpanishFillers">
+                  <span class="switch-track" aria-hidden="true"></span>
+                </label>
+                <label class="switch-row">
+                  <span class="switch-copy">Órdenes de puntuación<small>«nueva línea», «punto y aparte», «pulsa enter».</small></span>
+                  <input type="checkbox" class="switch-input" id="voiceCommands">
+                  <span class="switch-track" aria-hidden="true"></span>
+                </label>
+                <label class="switch-row">
+                  <span class="switch-copy">Coma decimal (3,5)<small>No toca versiones ni nombres de archivo.</small></span>
+                  <input type="checkbox" class="switch-input" id="decimalComma">
+                  <span class="switch-track" aria-hidden="true"></span>
+                </label>
+              </div>
+            </div>
+          </details>
+
+          <details class="fold">
+            <summary>Servidor compatible (OpenAI / Ollama)</summary>
             <div class="fold-body">
               <div class="grid-2">
-                <div class="field"><label for="openaiBaseUrl">URL STT compatible</label><input id="openaiBaseUrl" type="url" placeholder="https://api.openai.com/v1"></div>
-                <div class="field"><label for="openaiKey">Clave STT compatible</label><input id="openaiKey" type="password" autocomplete="off" placeholder="sk-..."></div>
-                <div class="field"><label for="openaiModel">Modelo STT compatible</label><input id="openaiModel" type="text" placeholder="whisper-1"></div>
-                <div class="field"><label for="llmBaseUrl">URL LLM (Ollama / compatible)</label><input id="llmBaseUrl" type="url" placeholder="http://localhost:11434/v1"></div>
-                <div class="field"><label for="llmModel">Modelo LLM personalizado</label><input id="llmModel" type="text" placeholder="llama3.2"></div>
-                <div class="field">
-                  <label for="localModelPath">Modelo Whisper local (.bin)</label>
-                  <div class="inline-row">
-                    <input id="localModelPath" type="text" placeholder="Ruta a ggml-large-v3-turbo.bin">
-                    <button type="button" class="btn btn-secondary btn-sm" id="pickModelBtn">Elegir</button>
-                  </div>
-                </div>
-                <div class="field span-2"><label for="localCmd">Comando Whisper local</label><input id="localCmd" type="text"></div>
+                <div class="field"><label for="openaiBaseUrl">Dirección del servicio de voz</label><input id="openaiBaseUrl" type="url" placeholder="https://api.openai.com/v1"></div>
+                <div class="field"><label for="openaiKey">Clave de voz</label><input id="openaiKey" type="password" autocomplete="off" placeholder="sk-..."></div>
+                <div class="field"><label for="openaiModel">Modelo de voz</label><input id="openaiModel" type="text" placeholder="whisper-1"></div>
+                <div class="field"><label for="llmBaseUrl">Dirección de limpieza (Ollama / OpenAI)</label><input id="llmBaseUrl" type="url" placeholder="http://localhost:11434/v1"></div>
+                <div class="field"><label for="llmModel">Modelo de limpieza personalizado</label><input id="llmModel" type="text" placeholder="llama3.2"></div>
               </div>
             </div>
           </details>
         </div>
 
-        <div class="card settings-card" data-search="tecla microfono sistema atajo global pegado portapapeles manos libres notificacion bandeja inicio diagnostico udev log guia">
+        <div class="card settings-card" data-search="tecla microfono sistema atajo global pegado portapapeles manos libres aviso bandeja inicio diagnostico udev log guia">
           <h2>Tecla, micrófono y sistema</h2>
           <div class="grid-2">
             <div class="field">
-              <label for="keyCap">Atajo global de dictado</label>
+              <label for="keyCap">Atajo de dictado</label>
               <button type="button" class="btn btn-outline btn-left" id="keyCap"></button>
             </div>
-            <div class="field">
-              <label for="hotkeyMode">Modo de atajo</label>
+            <div class="field" data-os="linux">
+              <label for="hotkeyMode">Método de atajo (Linux)</label>
               <select id="hotkeyMode">
                 <option value="auto">Automático (recomendado)</option>
-                <option value="evdev" data-os="linux">evdev (/dev/input)</option>
-                <option value="portal" data-os="linux">Portal Wayland GlobalShortcuts</option>
-                <option value="electron">Alternar con atajo (Electron)</option>
+                <option value="evdev">evdev (/dev/input)</option>
+                <option value="portal">Portal Wayland</option>
+                <option value="electron">Alternar con atajo</option>
               </select>
             </div>
             <div class="field">
@@ -424,12 +427,12 @@
               <select id="micSel"><option value="">Predeterminado del sistema</option></select>
             </div>
             <div class="field">
-              <label for="pasteShortcut">Pegado automático</label>
+              <label for="pasteShortcut">Combinación para pegar</label>
               <select id="pasteShortcut">
                 <option value="auto">Automático</option>
-                <option value="ctrl+v">Siempre Ctrl + V</option>
-                <option value="ctrl+shift+v">Siempre Ctrl + Shift + V</option>
-                <option value="shift+insert">Siempre Shift + Insert</option>
+                <option value="ctrl+v">Ctrl + V</option>
+                <option value="ctrl+shift+v">Ctrl + Shift + V</option>
+                <option value="shift+insert">Shift + Insert</option>
               </select>
             </div>
             <div class="span-2 inline-row">
@@ -439,32 +442,32 @@
             </div>
             <div class="toggles span-2 toggles-grid">
               <label class="switch-row">
-                <span class="switch-copy">Manos libres con doble toque</span>
+                <span class="switch-copy">Manos libres con doble toque<small>Toca dos veces el atajo para hablar sin mantenerlo.</small></span>
                 <input type="checkbox" class="switch-input" id="hands">
                 <span class="switch-track" aria-hidden="true"></span>
               </label>
               <label class="switch-row">
-                <span class="switch-copy">Pegar en la app activa</span>
+                <span class="switch-copy">Pegar automáticamente<small>Inserta el texto donde esté el cursor al terminar.</small></span>
                 <input type="checkbox" class="switch-input" id="autoPaste">
                 <span class="switch-track" aria-hidden="true"></span>
               </label>
               <label class="switch-row">
-                <span class="switch-copy">Restaurar portapapeles</span>
+                <span class="switch-copy">Restaurar portapapeles<small>Conserva lo que tenías copiado antes de pegar.</small></span>
                 <input type="checkbox" class="switch-input" id="restoreClipboard">
                 <span class="switch-track" aria-hidden="true"></span>
               </label>
               <label class="switch-row">
-                <span class="switch-copy">Notificación al pegar</span>
+                <span class="switch-copy">Aviso del sistema al pegar<small>Muestra una notificación breve en segundo plano.</small></span>
                 <input type="checkbox" class="switch-input" id="notify">
                 <span class="switch-track" aria-hidden="true"></span>
               </label>
               <label class="switch-row">
-                <span class="switch-copy">Seguir en la bandeja al cerrar</span>
+                <span class="switch-copy">Seguir en la bandeja al cerrar<small>Mantiene el atajo activo al cerrar la ventana.</small></span>
                 <input type="checkbox" class="switch-input" id="minimizeToTray">
                 <span class="switch-track" aria-hidden="true"></span>
               </label>
               <label class="switch-row">
-                <span class="switch-copy">Iniciar con el sistema</span>
+                <span class="switch-copy">Abrir al iniciar sesión</span>
                 <input type="checkbox" class="switch-input" id="autostart">
                 <span class="switch-track" aria-hidden="true"></span>
               </label>
@@ -515,7 +518,7 @@
       <p class="caption-block">Pega tu clave gratuita de Groq y pulsa la tecla que quieras usar para dictar.</p>
     </div>
     <div class="modal-step">
-      <strong>1. Clave API de Groq (opcional si usas Ollama o Whisper local)</strong>
+      <strong>1. Clave API de Groq (opcional si usas un servidor compatible)</strong>
       <div class="inline-row">
         <input id="obGroqKey" type="password" autocomplete="off" placeholder="gsk_...">
         <button type="button" class="btn btn-secondary btn-sm" id="obTestKey">Probar</button>

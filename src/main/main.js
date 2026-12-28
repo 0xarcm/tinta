@@ -384,6 +384,23 @@ async function toggleDictation() {
   return startDictation();
 }
 
+function recordGroqLimit(kind, snap) {
+  if (!snap || (kind !== 'stt' && kind !== 'llm')) return;
+  state.groqLimits = state.groqLimits || { stt: null, llm: null };
+  const prev = state.groqLimits[kind];
+  if (prev && prev.model && snap.model && prev.model === snap.model) {
+    const merged = { ...prev };
+    for (const [k, v] of Object.entries(snap)) {
+      if (v !== null && v !== undefined && v !== '') merged[k] = v;
+    }
+    state.groqLimits[kind] = merged;
+  } else {
+    state.groqLimits[kind] = snap;
+  }
+  state = store.saveState(state);
+  sendMain('tinta:state', state);
+}
+
 async function processRecordedAudio(rec) {
   const t0 = Date.now();
   const cfg = state.cfg;
@@ -399,6 +416,7 @@ async function processRecordedAudio(rec) {
   try {
     broadcastStatus({ label: 'Transcribiendo…' });
     const sttRes = await stt.transcribeDetailed(rec, cfg, state.dict);
+    if (sttRes.rateLimit) recordGroqLimit('stt', sttRes.rateLimit);
     const raw = String(sttRes.text || '').trim();
     const sttMs = Date.now() - t0;
     const lowEnergy = energy.rms < 0.012 && energy.activeRatio < 0.12;
@@ -416,6 +434,7 @@ async function processRecordedAudio(rec) {
 
     await finalizeTranscript(raw, rec.secs, sttMs);
   } catch (e) {
+    if (e.rateLimit) recordGroqLimit('stt', e.rateLimit);
     setErrorState('Error de transcripción', e.message, /401|clave/i.test(e.message) ? 'settings' : 'retry');
   }
 }
@@ -431,22 +450,33 @@ async function finalizeTranscript(raw, secs, sttMs = 0) {
   let usedModel = '';
 
   try {
-    const cmd = nlp.extractCommand(raw, cfg.wake);
-    if (cmd) {
+    const diag = nlp.diagnoseCommand(raw, cfg.wake);
+    if (diag.matched) {
+      const cmd = diag.command;
       commandMode = true;
       broadcastStatus({ label: 'Ejecutando orden…' });
-      const selected = await platform.grabSelection();
-      addLog(`Modo Comandos (${selected ? 'con selección' : 'nuevo texto'}): ${cmd.instruction}`);
+      const selInfo = typeof platform.grabSelectionDetailed === 'function'
+        ? await platform.grabSelectionDetailed()
+        : { text: await platform.grabSelection(), ok: true, reason: 'legacy' };
+      const selected = selInfo.text || '';
+      addLog(
+        `Modo Comandos detectado ("${cmd.wake}"): "${cmd.instruction}" · selección=${selected ? `${selected.length} car.` : `vacía (${selInfo.reason})`}`
+      );
       const prompt = nlp.buildCommandPrompt(cmd.instruction, selected, cfg);
-      const res = await llm.runPrompt(prompt, cfg, { big: true });
+      const res = await llm.runPrompt(prompt, cfg, { big: true, temperature: 0.15, forceCommandFallback: true });
+      if (res.rateLimit) recordGroqLimit('llm', res.rateLimit);
       llmMs = Date.now() - tAi;
       if (!res.ok || !res.text) {
+        addLog(`Modo Comandos falló: ${res.error || 'sin respuesta IA'}`);
         setErrorState('Modo Comandos sin IA', res.error || 'No se pudo conectar con el proveedor IA.', 'settings');
         return;
       }
       out = res.text;
       usedModel = res.model || '';
     } else {
+      if (diag.reason) {
+        addLog(`Wake descartado (${diag.reason}): "${raw}"`);
+      }
       const vc = nlp.parseVoiceCommands(raw, cfg);
       if (vc.cancel) {
         phase = 'idle';
@@ -467,18 +497,29 @@ async function finalizeTranscript(raw, secs, sttMs = 0) {
         return '';
       });
 
-      const modeObj = nlp.MODES.find(m => m.id === cfg.mode) || nlp.MODES[0];
-      const shouldUseAi = cfg.aiClean && cfg.mode !== 'raw' && nlp.needsAiPolish(prepared, cfg) && llm.resolveProvider(cfg) !== null;
+      const modeObj = nlp.MODES.find((m) => m.id === cfg.mode) || nlp.MODES[0];
+      const shouldUseAi = cfg.aiClean && nlp.needsAiPolish(prepared, cfg) && llm.resolveProvider(cfg) !== null;
 
       if (!shouldUseAi) {
-        out = cfg.mode === 'raw' ? prepared : nlp.basicCleanup(prepared, cfg);
+        out = nlp.basicCleanup(prepared, cfg);
       } else {
-        broadcastStatus({ label: 'Puliendo en castellano…' });
-        const prompt = nlp.buildPolishPrompt(prepared, cfg, state.dict);
-        const res = await llm.runPrompt(prompt, cfg, { big: Boolean(modeObj.bigModel) });
+        broadcastStatus({ label: 'Puliendo…' });
+        const preClean = nlp.collapseRepetitionsAndDangling(
+          cfg.removeSpanishFillers !== false ? nlp.removeFillers(prepared, cfg) : prepared
+        );
+        const prompt = nlp.buildPolishPrompt(preClean, cfg, state.dict);
+        const res = await llm.runPrompt(prompt, cfg, {
+          big: Boolean(modeObj.bigModel),
+          temperature: typeof modeObj.temperature === 'number' ? modeObj.temperature : 0,
+        });
+        if (res.rateLimit) recordGroqLimit('llm', res.rateLimit);
         llmMs = Date.now() - tAi;
         if (res.ok && res.text) {
-          out = nlp.applyDictionary(res.text, state.dict);
+          let polished = nlp.applyDictionary(res.text, state.dict);
+          if (modeObj.id === 'clean') {
+            polished = nlp.finalizeCleanOutput(polished, cfg);
+          }
+          out = polished;
           usedModel = res.model || '';
         } else {
           addLog(`IA no disponible (${res.error}), usando limpieza local`);
@@ -808,21 +849,30 @@ function setupIpc() {
   });
 
   ipcMain.handle('history:reprocess', async (_, { t, mode }) => {
-    const item = state.hist.find(h => h.t === t);
+    const item = state.hist.find((h) => h.t === t);
     if (!item) return { ok: false, error: 'Elemento no encontrado' };
-    const cfg = { ...state.cfg, mode };
-    if (mode === 'raw') {
-      const res = nlp.processOffline(item.raw, cfg, state.dict, state.snips);
-      item.out = res.text;
-    } else if (llm.resolveProvider(cfg)) {
-      const prompt = nlp.buildPolishPrompt(item.raw, cfg, state.dict);
-      const r = await llm.runPrompt(prompt, cfg, { big: mode === 'email' || mode === 'formal' || mode === 'custom' });
+    const safeMode = core.normalizeMode(mode);
+    const cfg = { ...state.cfg, mode: safeMode };
+    const modeObj = nlp.MODES.find((m) => m.id === safeMode) || nlp.MODES[0];
+    if (llm.resolveProvider(cfg)) {
+      const preClean = nlp.collapseRepetitionsAndDangling(
+        cfg.removeSpanishFillers !== false ? nlp.removeFillers(item.raw, cfg) : item.raw
+      );
+      const prompt = nlp.buildPolishPrompt(preClean, cfg, state.dict);
+      const r = await llm.runPrompt(prompt, cfg, {
+        big: Boolean(modeObj.bigModel),
+        temperature: typeof modeObj.temperature === 'number' ? modeObj.temperature : 0,
+      });
+      if (r.rateLimit) recordGroqLimit('llm', r.rateLimit);
       if (!r.ok || !r.text) return { ok: false, error: r.error || 'No se pudo reprocesar' };
-      item.out = nlp.restoreTokens(nlp.applyDictionary(r.text, state.dict));
+      let out = nlp.restoreTokens(nlp.applyDictionary(r.text, state.dict));
+      if (safeMode === 'clean') out = nlp.finalizeCleanOutput(out, cfg);
+      item.out = out;
+      item.model = r.model || '';
     } else {
       item.out = nlp.processOffline(item.raw, cfg, state.dict, state.snips).text;
     }
-    item.mode = mode;
+    item.mode = safeMode;
     item.words = nlp.countWords(item.out);
     state = store.saveState(state);
     sendMain('tinta:state', state);
@@ -1065,16 +1115,6 @@ function setupIpc() {
     } catch (e) {
       return { ok: false, error: e.message };
     }
-  });
-
-  ipcMain.handle('dialog:pickModel', async () => {
-    const { canceled, filePaths } = await dialog.showOpenDialog(mainWin, {
-      title: 'Seleccionar modelo Whisper GGML (.bin)',
-      properties: ['openFile'],
-      filters: [{ name: 'Modelos Whisper', extensions: ['bin', 'ggml', 'gguf'] }, { name: 'Todos', extensions: ['*'] }],
-    });
-    if (canceled || !filePaths.length) return null;
-    return filePaths[0];
   });
 
   ipcMain.handle('logs:get', () => logs);

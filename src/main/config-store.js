@@ -4,7 +4,15 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { DEFAULT_DICT, DEFAULT_SNIPS } = require('../shared/spanish-nlp');
-const { APP_BRAND, DEFAULT_CFG, normalizeWakeWord, normalizeOverlayPos } = require('../shared/core');
+const {
+  APP_BRAND,
+  DEFAULT_CFG,
+  normalizeWakeWord,
+  normalizeOverlayPos,
+  normalizeEngine,
+  normalizeMode,
+  normalizeCleanupPreset,
+} = require('../shared/core');
 
 const XDG_CONFIG = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
 const DATA_DIR = path.join(XDG_CONFIG, APP_BRAND.configDirName);
@@ -19,6 +27,7 @@ function defaultState() {
     dict: DEFAULT_DICT.map((d) => ({ ...d })),
     snips: DEFAULT_SNIPS.map((s) => ({ ...s })),
     use: [],
+    groqLimits: { stt: null, llm: null },
   };
 }
 
@@ -27,12 +36,36 @@ function ensureDirs() {
   fs.mkdirSync(TMP_DIR, { recursive: true, mode: 0o700 });
 }
 
+function sanitizeLimitSnap(s) {
+  if (!s || typeof s !== 'object') return null;
+  const pick = (k) => (s[k] === undefined || s[k] === null || s[k] === '' ? null : s[k]);
+  return {
+    model: pick('model'),
+    limitRequests: pick('limitRequests'),
+    remainingRequests: pick('remainingRequests'),
+    resetRequests: pick('resetRequests'),
+    limitTokens: pick('limitTokens'),
+    remainingTokens: pick('remainingTokens'),
+    resetTokens: pick('resetTokens'),
+    limitAudioSeconds: pick('limitAudioSeconds'),
+    remainingAudioSeconds: pick('remainingAudioSeconds'),
+    resetAudioSeconds: pick('resetAudioSeconds'),
+    updatedAt: typeof s.updatedAt === 'number' ? s.updatedAt : Date.now(),
+  };
+}
+
 function mergeState(raw) {
   const base = defaultState();
   if (!raw || typeof raw !== 'object') return base;
-  const cfg = { ...DEFAULT_CFG, ...(raw.cfg && typeof raw.cfg === 'object' ? raw.cfg : {}) };
+  const rawCfg = raw.cfg && typeof raw.cfg === 'object' ? raw.cfg : {};
+  const cfg = { ...DEFAULT_CFG, ...rawCfg };
+  cfg.engine = normalizeEngine(cfg.engine);
+  cfg.mode = normalizeMode(cfg.mode);
+  cfg.cleanupPreset = normalizeCleanupPreset(cfg.cleanupPreset);
   cfg.wake = normalizeWakeWord(cfg.wake);
   cfg.overlayPos = normalizeOverlayPos(cfg.overlayPos);
+  delete cfg.localCmd;
+  delete cfg.localModelPath;
   if (!Array.isArray(cfg.holdKeys) || cfg.holdKeys.length === 0) {
     cfg.holdKeys = [...DEFAULT_CFG.holdKeys];
   }
@@ -41,7 +74,12 @@ function mergeState(raw) {
   const snips = Array.isArray(raw.snips) ? raw.snips : base.snips;
   const now = Date.now();
   const use = Array.isArray(raw.use) ? raw.use.filter((u) => u && u.t > now - 864e5) : [];
-  return { version: 1, cfg, hist, dict, snips, use };
+  const rawLimits = raw.groqLimits && typeof raw.groqLimits === 'object' ? raw.groqLimits : {};
+  const groqLimits = {
+    stt: sanitizeLimitSnap(rawLimits.stt),
+    llm: sanitizeLimitSnap(rawLimits.llm),
+  };
+  return { version: 1, cfg, hist, dict, snips, use, groqLimits };
 }
 
 function parseJsonFile(filePath) {

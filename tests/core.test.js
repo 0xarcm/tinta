@@ -67,8 +67,19 @@ test('isEngineReady and getMissingSetupReason validate active provider', () => {
   assert.equal(core.isEngineReady({ engine: 'groq', groqKey: 'gsk_123' }), true);
   assert.equal(core.getMissingSetupReason({ engine: 'groq', groqKey: 'gsk_123' }), '');
   assert.equal(core.isEngineReady({ engine: 'openai', openaiBaseUrl: 'https://api.openai.com/v1' }), true);
-  assert.equal(core.isEngineReady({ engine: 'local', localCmd: '' }), false);
-  assert.equal(core.isEngineReady({ engine: 'local', localCmd: 'whisper-cli' }), true);
+  assert.equal(core.normalizeEngine('local'), 'groq');
+  assert.equal(core.normalizeEngine('openai'), 'openai');
+  assert.equal(core.normalizeMode('email'), 'formal');
+  assert.equal(core.normalizeMode('chat'), 'clean');
+  assert.equal(core.normalizeMode('raw'), 'clean');
+  assert.equal(core.normalizeMode('notes'), 'notes');
+  assert.equal(core.normalizeMode('prompt'), 'prompt');
+  assert.equal(core.normalizeMode('custom'), 'custom');
+  assert.deepEqual(core.VALID_MODES, ['clean', 'formal', 'notes', 'prompt', 'custom']);
+  assert.equal(core.normalizeCleanupPreset('groq-llama70'), 'groq-smart');
+  assert.equal(core.normalizeCleanupPreset('groq-llama8'), 'groq-fast');
+  assert.equal(core.normalizeCleanupPreset('groq-qwen'), 'groq-qwen');
+  assert.equal(core.CLEANUP_PRESETS.some((p) => /llama-3\./.test(p.model)), false);
 });
 
 test('normalizeWakeWord falls back to Tinta when empty and preserves custom names', () => {

@@ -1,30 +1,8 @@
 'use strict';
 
 const fs = require('fs');
-const cp = require('child_process');
 const { buildWhisperPrompt } = require('../shared/spanish-nlp');
-
-function splitArgs(cmdStr) {
-  const out = [];
-  let cur = '';
-  let quote = null;
-  for (let i = 0; i < cmdStr.length; i++) {
-    const ch = cmdStr[i];
-    if (quote) {
-      if (ch === quote) quote = null;
-      else if (ch === '\\' && quote === '"' && i + 1 < cmdStr.length) cur += cmdStr[++i];
-      else cur += ch;
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (/\s/.test(ch)) {
-      if (cur) { out.push(cur); cur = ''; }
-    } else {
-      cur += ch;
-    }
-  }
-  if (cur) out.push(cur);
-  return out;
-}
+const { normalizeEngine } = require('../shared/core');
 
 function normalizeBaseUrl(url, fallback) {
   const raw = String(url || fallback).trim().replace(/\/+$/, '');
@@ -39,6 +17,45 @@ async function fetchWithTimeout(url, options, timeoutMs = 45000) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+function parseIntHeader(headers, name) {
+  if (!headers || typeof headers.get !== 'function') return null;
+  const raw = headers.get(name);
+  if (raw === null || raw === undefined || raw === '') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
+function parseTextHeader(headers, name) {
+  if (!headers || typeof headers.get !== 'function') return null;
+  const raw = headers.get(name);
+  return raw && String(raw).trim() ? String(raw).trim() : null;
+}
+
+function parseRateLimitHeaders(headers, model) {
+  if (!headers || typeof headers.get !== 'function') return null;
+  const snap = {
+    model: model || null,
+    limitRequests: parseIntHeader(headers, 'x-ratelimit-limit-requests'),
+    remainingRequests: parseIntHeader(headers, 'x-ratelimit-remaining-requests'),
+    resetRequests: parseTextHeader(headers, 'x-ratelimit-reset-requests'),
+    limitTokens: parseIntHeader(headers, 'x-ratelimit-limit-tokens'),
+    remainingTokens: parseIntHeader(headers, 'x-ratelimit-remaining-tokens'),
+    resetTokens: parseTextHeader(headers, 'x-ratelimit-reset-tokens'),
+    limitAudioSeconds: parseIntHeader(headers, 'x-ratelimit-limit-audio-seconds'),
+    remainingAudioSeconds: parseIntHeader(headers, 'x-ratelimit-remaining-audio-seconds'),
+    resetAudioSeconds: parseTextHeader(headers, 'x-ratelimit-reset-audio-seconds'),
+    updatedAt: Date.now(),
+  };
+  const hasAny =
+    snap.limitRequests !== null ||
+    snap.remainingRequests !== null ||
+    snap.limitTokens !== null ||
+    snap.remainingTokens !== null ||
+    snap.limitAudioSeconds !== null ||
+    snap.remainingAudioSeconds !== null;
+  return hasAny ? snap : null;
 }
 
 function parseVerboseWhisperResponse(rawBody) {
@@ -112,6 +129,7 @@ async function transcribeGroq(wavBuffer, cfg, dictEntries) {
     body: form,
   }, 60000);
 
+  const rateLimit = parseRateLimitHeaders(res.headers, model);
   const body = (await res.text()).trim();
   if (!res.ok) {
     let msg = body;
@@ -119,11 +137,15 @@ async function transcribeGroq(wavBuffer, cfg, dictEntries) {
       const j = JSON.parse(body);
       msg = j.error?.message || body;
     } catch {}
-    if (res.status === 401) throw new Error('Clave de Groq inválida o revocada (401).');
-    if (res.status === 429) throw new Error('Límite temporal de Groq alcanzado (429). Reintenta en unos segundos.');
-    throw new Error(`Groq (${res.status}): ${String(msg).slice(0, 180)}`);
+    let err;
+    if (res.status === 401) err = new Error('Clave de Groq inválida o revocada (401).');
+    else if (res.status === 429) err = new Error('Límite temporal de Groq alcanzado (429). Reintenta en unos segundos.');
+    else err = new Error(`Groq (${res.status}): ${String(msg).slice(0, 180)}`);
+    err.status = res.status;
+    if (rateLimit) err.rateLimit = rateLimit;
+    throw err;
   }
-  return parseVerboseWhisperResponse(body);
+  return { ...parseVerboseWhisperResponse(body), rateLimit };
 }
 
 async function transcribeOpenAI(wavBuffer, cfg, dictEntries) {
@@ -159,45 +181,15 @@ async function transcribeOpenAI(wavBuffer, cfg, dictEntries) {
     } catch {}
     throw new Error(`Servidor STT (${res.status}): ${String(msg).slice(0, 180)}`);
   }
-  return parseVerboseWhisperResponse(body);
-}
-
-function transcribeLocal(wavPath, cfg) {
-  const template = String(cfg.localCmd || '').trim();
-  if (!template) throw new Error('No hay comando de Whisper local configurado en Ajustes.');
-  const lang = cfg.lang && cfg.lang !== 'auto' ? cfg.lang : 'auto';
-  const model = String(cfg.localModelPath || '').trim();
-  if (template.includes('{model}') && !model) {
-    throw new Error('Selecciona o escribe la ruta del modelo GGML en Ajustes (Whisper local).');
-  }
-  const replaced = template
-    .split('{file}').join(wavPath)
-    .split('{lang}').join(lang)
-    .split('{model}').join(model);
-
-  const parts = splitArgs(replaced);
-  if (parts.length === 0) throw new Error('Comando local inválido.');
-  const [cmd, ...args] = parts;
-
-  return new Promise((resolve, reject) => {
-    cp.execFile(cmd, args, { timeout: 180000, maxBuffer: 16 * 1024 * 1024, encoding: 'utf8' }, (err, stdout, stderr) => {
-      const out = (stdout || '').replace(/\[[\d:.\s\->]+\]/g, '').replace(/\s+/g, ' ').trim();
-      if (err && !out) {
-        return reject(new Error((stderr || err.message || 'Falló Whisper local').slice(0, 220)));
-      }
-      resolve({ text: out, noSpeechProb: 0, avgLogprob: 0, droppedSegments: 0 });
-    });
-  });
+  return { ...parseVerboseWhisperResponse(body), rateLimit: null };
 }
 
 async function transcribeDetailed(input, cfg, dictEntries) {
   const wavBuf = input.bytes ? Buffer.from(input.bytes) : fs.readFileSync(input.path);
-  if (cfg.engine === 'groq') return transcribeGroq(wavBuf, cfg, dictEntries);
-  if (cfg.engine === 'openai') return transcribeOpenAI(wavBuf, cfg, dictEntries);
-  if (cfg.engine === 'local') {
-    if (!input.path) throw new Error('Whisper local requiere un archivo WAV.');
-    return transcribeLocal(input.path, cfg);
-  }
+  const engine = cfg.engine === 'local' ? 'groq' : cfg.engine;
+  if (engine === 'groq') return transcribeGroq(wavBuf, cfg, dictEntries);
+  if (engine === 'openai') return transcribeOpenAI(wavBuf, cfg, dictEntries);
+  if (normalizeEngine(cfg.engine) === 'groq' && !cfg.engine) return transcribeGroq(wavBuf, cfg, dictEntries);
   throw new Error(`Motor desconocido: ${cfg.engine}`);
 }
 
@@ -215,23 +207,24 @@ async function testGroqConnection(groqKey) {
       headers: { Authorization: `Bearer ${key}` },
     }, 10000);
     const ms = Date.now() - t0;
+    const rateLimit = parseRateLimitHeaders(res.headers, 'models');
     if (!res.ok) {
-      return { ok: false, error: res.status === 401 ? 'Clave inválida (401).' : `Error HTTP ${res.status}`, ms };
+      return { ok: false, error: res.status === 401 ? 'Clave inválida (401).' : `Error HTTP ${res.status}`, ms, rateLimit };
     }
     const j = await res.json();
-    const models = Array.isArray(j.data) ? j.data.map(m => m.id) : [];
-    const whisper = models.filter(id => /whisper/i.test(id));
-    return { ok: true, ms, whisperModels: whisper, totalModels: models.length };
+    const models = Array.isArray(j.data) ? j.data.map((m) => m.id) : [];
+    const whisper = models.filter((id) => /whisper/i.test(id));
+    return { ok: true, ms, whisperModels: whisper, totalModels: models.length, rateLimit };
   } catch (e) {
     return { ok: false, error: e.name === 'AbortError' ? 'Tiempo de espera agotado.' : e.message };
   }
 }
 
 module.exports = {
-  splitArgs,
   transcribe,
   transcribeDetailed,
   parseVerboseWhisperResponse,
+  parseRateLimitHeaders,
   testGroqConnection,
   normalizeBaseUrl,
 };

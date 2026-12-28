@@ -116,17 +116,53 @@ test('Command mode wake phrase accepts greetings, bare wake word, and Whisper pu
     nlp.extractCommand('Tinta. Resume este párrafo', 'Tinta'),
     { greeting: '', wake: 'Tinta', instruction: 'Resume este párrafo' }
   );
+  assert.deepEqual(
+    nlp.extractCommand('Tinta hazlo más formal', 'Tinta'),
+    { greeting: '', wake: 'Tinta', instruction: 'hazlo más formal' }
+  );
   assert.equal(nlp.extractCommand('Tinta negra para la impresora', 'Tinta'), null);
   assert.equal(nlp.extractCommand('Oye Tinta', 'Tinta'), null);
   assert.equal(nlp.extractCommand('Oye María, qué tal', 'Tinta'), null);
+  assert.match(nlp.diagnoseCommand('Oye María, qué tal', 'Tinta').reason, /María/);
+  assert.match(nlp.diagnoseCommand('Tinta negra para la impresora', 'Tinta').reason, /verbo/);
+
+  const pWithSel = nlp.buildCommandPrompt('hazlo más formal', 'hola buenas que tal', { lang: 'es' });
+  assert.match(pWithSel, /Texto seleccionado:/);
+  assert.match(pWithSel, /hola buenas que tal/);
+  const pNoSel = nlp.buildCommandPrompt('escribe un saludo', '', { lang: 'es' });
+  assert.doesNotMatch(pNoSel, /Texto seleccionado:/);
+  assert.match(pNoSel, /escribe un saludo/);
 });
 
-test('needsAiPolish detects Spanish backtracking and smart lists', () => {
+test('collapseRepetitionsAndDangling cleans stutters, repeated phrases, and dangling endings', () => {
+  assert.equal(
+    nlp.collapseRepetitionsAndDangling('por ejemplo, o por ejemplo, para para ir el jueves y'),
+    'por ejemplo, para ir el jueves'
+  );
+  assert.equal(
+    nlp.collapseRepetitionsAndDangling('es decir, o sea, es decir, revisamos el informe de'),
+    'es decir, revisamos el informe'
+  );
+  assert.equal(
+    nlp.basicCleanup('eh bueno, por ejemplo, o por ejemplo, para para enviar esto pero', { lang: 'es' }),
+    'Por ejemplo, para enviar esto.'
+  );
+  assert.equal(
+    nlp.finalizeCleanOutput('por ejemplo, para ir el jueves a ver lo del informe y', { lang: 'es', openingMarks: true }),
+    'Por ejemplo, para ir el jueves a ver lo del informe.'
+  );
+  assert.equal(
+    nlp.finalizeCleanOutput('revisa src/main/main.js y añade un test de', { lang: 'es' }),
+    'Revisa src/main/main.js y añade un test.'
+  );
+});
+
+test('needsAiPolish detects Spanish backtracking and non-clean modes', () => {
   assert.equal(nlp.needsAiPolish('Quedamos a las 2, mejor dicho a las 3', { mode: 'clean' }), true);
-  assert.equal(nlp.needsAiPolish('uno pan dos leche tres café', { mode: 'clean' }), true);
   assert.equal(nlp.needsAiPolish('Hola mundo', { mode: 'clean' }), false);
-  assert.equal(nlp.needsAiPolish('Hola mundo', { mode: 'email' }), true);
-  assert.equal(nlp.needsAiPolish('uno pan dos leche', { mode: 'raw' }), false);
+  assert.equal(nlp.needsAiPolish('Hola mundo', { mode: 'formal' }), true);
+  assert.equal(nlp.needsAiPolish('uno pan dos leche', { mode: 'notes' }), true);
+  assert.equal(nlp.MODES.map((m) => m.id).join(','), 'clean,formal,notes,prompt,custom');
 });
 
 test('Accent-insensitive search works for Spanish history queries', () => {

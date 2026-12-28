@@ -21,8 +21,7 @@
     { id: 'none', label: 'Sin IA (instantáneo)', desc: 'Solo reglas locales en castellano', provider: 'none', model: '' },
     { id: 'groq-fast', label: 'Groq rápido · gpt-oss-20b', desc: 'Equilibrio entre velocidad y calidad', provider: 'groq', model: 'openai/gpt-oss-20b' },
     { id: 'groq-smart', label: 'Groq preciso · gpt-oss-120b', desc: 'Mejor redacción y contexto largo', provider: 'groq', model: 'openai/gpt-oss-120b' },
-    { id: 'groq-llama70', label: 'Groq · Llama 3.3 70B', desc: 'Alternativa sólida en castellano', provider: 'groq', model: 'llama-3.3-70b-versatile' },
-    { id: 'groq-llama8', label: 'Groq · Llama 3.1 8B', desc: 'Muy ligero para mensajes breves', provider: 'groq', model: 'llama-3.1-8b-instant' },
+    { id: 'groq-qwen', label: 'Groq · Qwen 3.8 27B', desc: 'Alternativa rápida y fiel en castellano', provider: 'groq', model: 'qwen/qwen3.8-27b' },
     { id: 'ollama', label: 'Ollama local', desc: '100% offline en localhost:11434', provider: 'ollama', model: 'llama3.2' },
     { id: 'custom', label: 'OpenAI / personalizado', desc: 'Usa la URL y modelo de Ajustes', provider: 'openai', model: '' },
   ]);
@@ -155,8 +154,6 @@
     openaiBaseUrl: 'https://api.openai.com/v1',
     openaiKey: '',
     openaiModel: 'whisper-1',
-    localCmd: 'whisper-cli -m "{model}" -l {lang} -f "{file}" -nt -np',
-    localModelPath: '',
     llmProvider: 'auto',
     cleanupPreset: 'groq-fast',
     llmBaseUrl: 'http://localhost:11434/v1',
@@ -194,24 +191,43 @@
     onboardingDone: false,
   });
 
+  const VALID_MODES = Object.freeze(['clean', 'formal', 'notes', 'prompt', 'custom']);
+
+  function normalizeEngine(engine) {
+    return engine === 'openai' ? 'openai' : 'groq';
+  }
+
+  function normalizeMode(mode) {
+    const raw = String(mode || '').trim().toLowerCase();
+    if (raw === 'email') return 'formal';
+    if (raw === 'chat' || raw === 'raw') return 'clean';
+    return VALID_MODES.includes(raw) ? raw : 'clean';
+  }
+
+  function normalizeCleanupPreset(presetId) {
+    const raw = String(presetId || '').trim().toLowerCase();
+    if (raw === 'groq-llama70') return 'groq-smart';
+    if (raw === 'groq-llama8') return 'groq-fast';
+    const valid = CLEANUP_PRESETS.some((p) => p.id === raw);
+    return valid ? raw : 'groq-fast';
+  }
+
   function isEngineReady(cfg) {
     if (!cfg || typeof cfg !== 'object') return false;
-    if (cfg.engine === 'groq') return Boolean(String(cfg.groqKey || '').trim());
-    if (cfg.engine === 'openai') return Boolean(String(cfg.openaiBaseUrl || '').trim());
-    if (cfg.engine === 'local') return Boolean(String(cfg.localCmd || '').trim());
+    const eng = normalizeEngine(cfg.engine);
+    if (eng === 'groq') return Boolean(String(cfg.groqKey || '').trim());
+    if (eng === 'openai') return Boolean(String(cfg.openaiBaseUrl || '').trim());
     return false;
   }
 
   function getMissingSetupReason(cfg) {
     if (!cfg || typeof cfg !== 'object') return 'Configuración no disponible.';
-    if (cfg.engine === 'groq' && !String(cfg.groqKey || '').trim()) {
-      return 'Añade tu clave gratuita de Groq en Ajustes o cambia a Whisper local.';
+    const eng = normalizeEngine(cfg.engine);
+    if (eng === 'groq' && !String(cfg.groqKey || '').trim()) {
+      return 'Añade tu clave gratuita de Groq en Ajustes o configura un servidor compatible.';
     }
-    if (cfg.engine === 'openai' && !String(cfg.openaiBaseUrl || '').trim()) {
-      return 'Configura la URL del servidor STT compatible en Ajustes.';
-    }
-    if (cfg.engine === 'local' && !String(cfg.localCmd || '').trim()) {
-      return 'Define el comando de Whisper local en Ajustes.';
+    if (eng === 'openai' && !String(cfg.openaiBaseUrl || '').trim()) {
+      return 'Configura la URL del servidor compatible con OpenAI en Ajustes.';
     }
     return '';
   }
@@ -258,8 +274,12 @@
     PHASES,
     CLEANUP_PRESETS,
     OVERLAY_POSITIONS,
+    VALID_MODES,
     DEFAULT_CFG,
     normalizeOverlayPos,
+    normalizeEngine,
+    normalizeMode,
+    normalizeCleanupPreset,
     tokenizeWords,
     isValidDictCandidate,
     extractWordCorrections,

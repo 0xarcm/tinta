@@ -11,81 +11,64 @@
     {
       id: 'clean',
       name: 'Limpio',
-      short: 'Natural y sin muletillas',
-      desc: 'Quita muletillas (eh, este, o sea…), corrige tildes, ¿? y ¡!, y respeta tus palabras.',
-      sampleIn: 'eh bueno pues nada, dile a María que mañana quedamos a las 5, perdón a las 6',
-      sampleOut: 'Dile a María que mañana quedamos a las 6.',
+      short: 'Fiel a tus palabras, sin tropiezos',
+      desc: 'Quita muletillas, repeticiones y finales colgados. Corrige tildes y puntuación sin reescribir tus frases.',
+      sampleIn: 'eh bueno pues por ejemplo, o por ejemplo, para para ir el jueves y',
+      sampleOut: 'Por ejemplo, para ir el jueves.',
       bigModel: false,
-      prompt: 'Limpia y corrige este texto dictado por voz. Elimina muletillas (eh, em, este, o sea, bueno, en plan, um, uh), repeticiones y falsos comienzos. Corrige puntuación, mayúsculas, tildes y signos de apertura (¿ ¡). Conserva el vocabulario, tono y significado del hablante.',
-    },
-    {
-      id: 'email',
-      name: 'Correo',
-      short: 'Claro, cercano y profesional',
-      desc: 'Convierte tu dictado en un correo bien estructurado en párrafos cortos, sin sonar robótico.',
-      sampleIn: 'hola carlos eh te escribo para ver si pudiste revisar el presupuesto del proyecto nuevo y si te va bien reunirnos el jueves',
-      sampleOut: 'Hola Carlos:\n\nTe escribo para saber si has podido revisar el presupuesto del nuevo proyecto y si te viene bien que nos reunamos el jueves.',
-      bigModel: true,
-      prompt: 'Transforma este dictado en el cuerpo de un correo electrónico profesional, cercano y natural en párrafos cortos. Mantén todos los datos, fechas y peticiones. No inventes asunto, nombres ni firma que no se hayan dictado.',
-    },
-    {
-      id: 'chat',
-      name: 'Chat',
-      short: 'Breve para WhatsApp o Slack',
-      desc: 'Directo, natural y relajado para WhatsApp, Telegram, Discord o Slack.',
-      sampleIn: 'oye tío que al final voy diez minutos tarde porque hay muchísimo tráfico en la ronda',
-      sampleOut: 'Oye, al final voy 10 min tarde porque hay muchísimo tráfico en la ronda.',
-      bigModel: false,
-      prompt: 'Convierte este dictado en un mensaje corto, natural y directo para WhatsApp, Telegram o Slack. Sin saludos ni despedidas artificiales. Mantén todo lo importante en pocas palabras.',
-    },
-    {
-      id: 'prompt',
-      name: 'Prompt IA',
-      short: 'Estructurado para coding e IA',
-      desc: 'Organiza requisitos, rutas y nombres técnicos para Claude, Gemini, Cursor o ChatGPT.',
-      sampleIn: 'revisa src/auth.js porque falla el refresh del token cuando expira y añádele un test unitario sin cambiar la api pública',
-      sampleOut: 'Revisa `src/auth.js`: el refresco del token falla al expirar.\n\n1. Identifica y corrige la causa raíz.\n2. Añade un test unitario para este caso.\n3. No modifiques la API pública.',
-      bigModel: false,
-      prompt: 'Convierte este dictado en un prompt claro y estructurado para un asistente de programación o IA. Conserva exactamente nombres de archivos, rutas, comandos, variables y términos técnicos (usa backticks si ayuda). Usa párrafos cortos o una lista numerada cuando facilite la lectura. No inventes requisitos nuevos.',
-    },
-    {
-      id: 'notes',
-      name: 'Apuntes',
-      short: 'Viñetas escaneables',
-      desc: 'Resume en puntos claros con datos, cifras y tareas pendientes listos para pegar.',
-      sampleIn: 'reunión de producto uno lanzar beta el viernes dos arreglar exportación pdf tres preguntar a diseño por el icono',
-      sampleOut: '- Lanzar la beta el viernes.\n- Arreglar la exportación a PDF.\n- Consultar a diseño por el icono.',
-      bigModel: false,
-      prompt: 'Convierte este dictado en apuntes concisos con viñetas "- ". Conserva todos los hechos, cifras, nombres, fechas y tareas pendientes.',
+      temperature: 0,
+      prompt: [
+        'Corrige únicamente errores de dictado manteniendo fielmente el texto original del hablante.',
+        'SÍ debes:',
+        '- Eliminar muletillas puras (eh, em, este, o sea, bueno, en plan, um, uh).',
+        '- Eliminar repeticiones y rectificaciones consecutivas ("por ejemplo, o por ejemplo," -> "por ejemplo,", "para para" -> "para").',
+        '- Eliminar palabras conectoras colgadas sin terminar al final del texto ("de", "en", "a", "y", "o", "pero", "que", "para" cuando cierran una frase incompleta).',
+        '- Corregir ortografía, tildes, mayúsculas, puntuación y signos ¿? / ¡!.',
+        'PROHIBIDO resumir, acortar, recortar ideas, cambiar el orden, convertir en lista o sustituir palabras del hablante por sinónimos.',
+      ].join('\n'),
     },
     {
       id: 'formal',
       name: 'Formal',
-      short: 'Registro cuidado de usted',
-      desc: 'Redacción impecable en tratamiento de usted para clientes, informes o administración.',
-      sampleIn: 'buenos días les mando la factura de diciembre y cualquier duda me dicen vale',
+      short: 'Educado y de usted',
+      desc: 'Reescribe tu mensaje en tono profesional y claro para correos, clientes o informes.',
+      sampleIn: 'buenos días eh les mando la factura de diciembre y cualquier cosa me dicen vale',
       sampleOut: 'Buenos días:\n\nLes remito la factura correspondiente al mes de diciembre. Quedo a su disposición para cualquier consulta.',
       bigModel: true,
-      prompt: 'Reescribe este dictado en un registro formal, claro y educado utilizando tratamiento de usted. Mantén toda la información y las peticiones sin inventar datos, firmas ni asuntos.',
+      temperature: 0.15,
+      prompt: 'Reescribe este dictado en un registro formal, claro y educado utilizando tratamiento de usted. Elimina muletillas, repeticiones y palabras colgadas al final. Organízalo en párrafos cortos si sirve para correo o informe. Conserva todos los datos, fechas y peticiones sin inventar asunto, nombres ni firma.',
+    },
+    {
+      id: 'notes',
+      name: 'Apuntes',
+      short: 'Viñetas rápidas',
+      desc: 'Resume ideas y tareas en una lista clara de viñetas con datos y fechas exactos.',
+      sampleIn: 'reunión uno lanzar beta el viernes dos arreglar exportación pdf tres revisar el icono',
+      sampleOut: '- Lanzar la beta el viernes.\n- Arreglar la exportación a PDF.\n- Revisar el icono.',
+      bigModel: false,
+      temperature: 0,
+      prompt: 'Convierte este dictado en apuntes concisos con viñetas "- ", una por idea o tarea. Elimina siempre muletillas (eh, bueno, o sea), repeticiones y conectores colgados al final antes de redactar cada viñeta. Conserva todos los hechos, cifras, nombres, fechas y pendientes sin añadir nada inventado.',
+    },
+    {
+      id: 'prompt',
+      name: 'Prompt IA',
+      short: 'Estructurado para IA y código',
+      desc: 'Ordena requisitos, archivos y restricciones para Claude, Gemini, Cursor o ChatGPT.',
+      sampleIn: 'revisa src/auth.js porque falla el refresh del token y añade un test sin tocar la api pública',
+      sampleOut: 'Revisa `src/auth.js`: el refresco del token falla al expirar.\n\n1. Identifica y corrige la causa raíz.\n2. Añade un test unitario.\n3. No modifiques la API pública.',
+      bigModel: false,
+      temperature: 0,
+      prompt: 'Convierte este dictado en un prompt claro y estructurado para un asistente de programación o IA. Elimina muletillas, repeticiones y palabras colgadas al final. Conserva exactamente nombres de archivos, rutas, comandos, variables y términos técnicos (usa backticks). Separa siempre el contexto/objetivo de los pasos o requisitos en una lista numerada cuando haya dos o más acciones. No inventes requisitos nuevos.',
     },
     {
       id: 'custom',
       name: 'Personalizado',
-      short: 'Tus propias instrucciones',
-      desc: 'Aplica exactamente el estilo que definas en el cuadro inferior.',
-      sampleIn: 'dictado libre según tus reglas',
-      sampleOut: 'Salida moldeada por tu prompt personalizado.',
+      short: 'Tus propias reglas',
+      desc: 'Aplica las instrucciones que escribas abajo a cada dictado.',
+      sampleIn: 'hola dime los pasos para configurar el servidor de pruebas',
+      sampleOut: 'Salida adaptada exactamente a tus instrucciones.',
       bigModel: true,
-      prompt: '',
-    },
-    {
-      id: 'raw',
-      name: 'Literal',
-      short: 'Sin IA, tal cual se oye',
-      desc: 'Solo aplica comandos de voz, diccionario y atajos de texto. Latencia mínima.',
-      sampleIn: 'hola mundo nueva línea prueba uno dos tres',
-      sampleOut: 'hola mundo\nprueba uno dos tres',
-      bigModel: false,
+      temperature: 0.15,
       prompt: '',
     },
   ];
@@ -213,37 +196,72 @@
     return s;
   }
 
-  function extractCommand(raw, wakeName) {
-    const cleanWake = String(wakeName || 'Tinta').trim();
-    if (!cleanWake) return null;
-    const normWake = normalizeSearch(cleanWake).replace(/[^\p{L}\p{N}]/gu, '');
-    if (!normWake) return null;
+  const COMMAND_VERBS = new Set([
+    'resume', 'resumelo', 'resumela', 'resumir', 'sintetiza',
+    'traduce', 'traducelo', 'traducela', 'traducir',
+    'hazlo', 'hazla', 'haz', 'ponlo', 'ponla',
+    'escribe', 'redacta', 'genera', 'crea', 'prepara',
+    'corrige', 'corrigelo', 'arregla', 'revisa', 'mejora', 'mejorala', 'mejoralo',
+    'convierte', 'conviertelo', 'transforma', 'cambia', 'adapta', 'pasa', 'pasalo',
+    'acorta', 'acortalo', 'alarga', 'amplia', 'simplifica', 'explica', 'explicalo',
+    'lista', 'enumera', 'ordena', 'formatea', 'estructura',
+    'responde', 'contesta', 'repite', 'dime', 'busca', 'quita', 'elimina', 'borra',
+  ]);
 
-    // Trim Whisper leading/wrapping punctuation and quotes before matching greeting or wake word.
+  function diagnoseCommand(raw, wakeName) {
+    const cleanWake = String(wakeName || 'Tinta').trim();
+    if (!cleanWake) return { matched: false, reason: 'wake vacío' };
+    const normWake = normalizeSearch(cleanWake).replace(/[^\p{L}\p{N}]/gu, '');
+    if (!normWake) return { matched: false, reason: 'wake inválido' };
+
     const s = String(raw || '').trim().replace(/^[\s"'«»“”¡¿—–-]+/, '');
-    if (!s) return null;
+    if (!s) return { matched: false, reason: 'texto vacío' };
 
     const withGreeting = /^(oye|ey|ei|hola|hey|ok|okay|vale|dime|escucha)[\s,.:;!?¡¿…—–-]+([\p{L}\p{N}]+)([\s,.:;!?…—–-]+)(.*)$/isu.exec(s);
     if (withGreeting) {
-      const heardWake = normalizeSearch(withGreeting[2]).replace(/[^\p{L}\p{N}]/gu, '');
+      const heardNorm = normalizeSearch(withGreeting[2]).replace(/[^\p{L}\p{N}]/gu, '');
       const instruction = (withGreeting[4] || '').replace(/^[\s"'«»“”—–-]+/, '').trim();
-      if (heardWake === normWake && instruction) {
-        return { greeting: withGreeting[1], wake: withGreeting[2], instruction };
+      if (heardNorm === normWake) {
+        if (!instruction) return { matched: false, reason: 'falta instrucción tras wake' };
+        return { matched: true, command: { greeting: withGreeting[1], wake: withGreeting[2], instruction } };
+      }
+      return { matched: false, reason: `saludo seguido de "${withGreeting[2]}" ≠ "${cleanWake}"` };
+    }
+
+    const barePunct = /^([\p{L}\p{N}]+)\s*[,.:;!?…—–-]+\s*(.*)$/isu.exec(s);
+    if (barePunct) {
+      const heardNorm = normalizeSearch(barePunct[1]).replace(/[^\p{L}\p{N}]/gu, '');
+      const instruction = (barePunct[2] || '').replace(/^[\s"'«»“”—–-]+/, '').trim();
+      if (heardNorm === normWake) {
+        if (!instruction) return { matched: false, reason: 'falta instrucción tras wake' };
+        return { matched: true, command: { greeting: '', wake: barePunct[1], instruction } };
       }
     }
 
-    // Bare wake word ("Tinta, ...", "Tinta: ...", "¿Tinta? ...") requires an explicit punctuation delimiter
-    // so ordinary prose starting with the same word is not intercepted as a command.
-    const bareWake = /^([\p{L}\p{N}]+)\s*[,.:;!?…—–-]+\s*(.*)$/isu.exec(s);
-    if (bareWake) {
-      const heardWake = normalizeSearch(bareWake[1]).replace(/[^\p{L}\p{N}]/gu, '');
-      const instruction = (bareWake[2] || '').replace(/^[\s"'«»“”—–-]+/, '').trim();
-      if (heardWake === normWake && instruction) {
-        return { greeting: '', wake: bareWake[1], instruction };
+    // Bare wake word without punctuation ("Tinta hazlo más formal") triggers only when followed by a known command verb,
+    // so regular prose ("Tinta negra para la impresora") is never intercepted.
+    const bareSpace = /^([\p{L}\p{N}]+)\s+([\p{L}\p{N}]+)(.*)$/isu.exec(s);
+    if (bareSpace) {
+      const heardNorm = normalizeSearch(bareSpace[1]).replace(/[^\p{L}\p{N}]/gu, '');
+      const firstWord = normalizeSearch(bareSpace[2]);
+      if (heardNorm === normWake) {
+        if (COMMAND_VERBS.has(firstWord)) {
+          const instruction = (bareSpace[2] + (bareSpace[3] || '')).trim();
+          return { matched: true, command: { greeting: '', wake: bareSpace[1], instruction } };
+        }
+        return { matched: false, reason: `"${bareSpace[2]}" no es verbo de comando ni hay puntuación tras "${cleanWake}"` };
       }
     }
 
-    return null;
+    if (normalizeSearch(s).startsWith(normWake)) {
+      return { matched: false, reason: 'wake sin instrucción válida' };
+    }
+    return { matched: false, reason: '' };
+  }
+
+  function extractCommand(raw, wakeName) {
+    const res = diagnoseCommand(raw, wakeName);
+    return res.matched ? res.command : null;
   }
 
   function parseVoiceCommands(raw, opts = {}) {
@@ -347,9 +365,68 @@
     return parts.join('');
   }
 
+  const DANGLING_END_WORDS = '(?:de|del|en|a|al|y|e|o|u|pero|que|para|con|por|sin|ni|si)';
+
+  function collapseRepetitionsAndDangling(text) {
+    let s = String(text || '');
+    if (!s) return '';
+
+    // Collapse repeated short phrases separated by filler/conjunction (e.g. "por ejemplo, o por ejemplo," -> "por ejemplo,").
+    const phraseRe = /(?<![\p{L}\p{N}_])((?:[\p{L}\p{N}]+(?:\s+[\p{L}\p{N}]+){1,3}))[\s,]+(?:(?:o|y|es\s+decir|o\s+sea|bueno|eh|em)[\s,]+)?\1(?=[\s,.;:!?]|$)/giu;
+    let prev = '';
+    for (let i = 0; i < 3 && s !== prev; i++) {
+      prev = s;
+      s = s.replace(phraseRe, '$1');
+    }
+
+    // Collapse consecutive duplicated words ("para para" -> "para", "que, que" -> "que"), skipping digits.
+    const wordRe = /(?<![\p{L}\p{N}_])([\p{L}]+)(?:[\s,]+)\1(?![\p{L}\p{N}_])/giu;
+    prev = '';
+    for (let i = 0; i < 3 && s !== prev; i++) {
+      prev = s;
+      s = s.replace(wordRe, '$1');
+    }
+
+    // Remove dangling incomplete connectors at the end of a sentence or utterance.
+    const danglingRe = new RegExp(`(?:,\\s*|\\s+)${DANGLING_END_WORDS}\\s*(?:\\.\\.\\.|…|[.,;:])?\\s*$`, 'iu');
+    prev = '';
+    for (let i = 0; i < 2 && s !== prev; i++) {
+      prev = s;
+      if (countWords(s) >= 4) {
+        s = s.replace(danglingRe, (m) => (/[.!?]$/.test(m.trim()) ? m.trim().slice(-1) : ''));
+      }
+    }
+
+    return s
+      .replace(/,\s*([.!?…])/g, '$1')
+      .replace(/[ \t]{2,}/g, ' ')
+      .trim();
+  }
+
+  function finalizeCleanOutput(text, opts = {}) {
+    let s = collapseRepetitionsAndDangling(text);
+    if (!s) return '';
+    s = s
+      .replace(/\s+([,.;:!?…»)])/g, '$1')
+      .replace(/([¿¡«(])\s+/g, '$1')
+      .replace(/[ \t]{2,}/g, ' ')
+      .trim();
+    if (!/^(?:https?:\/\/|www\.|\.?\/|[a-z0-9_-]+\.[a-z0-9_-]+)/i.test(s)) {
+      s = s.replace(/^([¿¡«"'\s]*)([\p{Ll}])/u, (_, pre, ch) => pre + ch.toLocaleUpperCase('es-ES'));
+    }
+    if (!/[.!?…:;)\]`]$/.test(s) && !/\[\[N[PL]\]\]$/.test(s)) {
+      s += '.';
+    }
+    if (opts.openingMarks !== false && (opts.lang === 'es' || opts.lang === 'auto' || !opts.lang)) {
+      s = ensureSpanishOpeningMarks(s);
+    }
+    return s;
+  }
+
   function basicCleanup(raw, opts = {}) {
     let s = String(raw || '');
     s = removeFillers(s, opts);
+    s = collapseRepetitionsAndDangling(s);
     s = s
       .replace(/\s+([,.;:!?…»)])/g, '$1')
       .replace(/([¿¡«(])\s+/g, '$1')
@@ -388,25 +465,21 @@
   function needsAiPolish(text, cfg = {}) {
     const s = String(text || '');
     const mode = cfg.mode || 'clean';
-    if (mode === 'raw') return false;
     if (mode !== 'clean') return true;
     const backtrackRe = /(?<![\p{L}\p{N}_])(?:mejor\s+dicho|perd[oó]n|quise\s+decir|en\s+realidad|no\s+espera|espera\s+no|o\s+mejor|bueno\s+no|rectifico|borra\s+eso|olvida\s+eso|m[aá]s\s+bien|actually|i\s+mean|no\s+wait|scratch\s+that|rather)(?![\p{L}\p{N}_])/iu;
-    const listEsRe = /(?<![\p{L}\p{N}_])(?:uno|primero|primera|punto\s+uno|n[uú]mero\s+uno)(?![\p{L}\p{N}_]).+(?<![\p{L}\p{N}_])(?:dos|segundo|segunda|punto\s+dos|n[uú]mero\s+dos)(?![\p{L}\p{N}_])/isu;
-    const listEnRe = /\b(?:one|first)\b.+\b(?:two|second)\b/is;
-    if (backtrackRe.test(s) || listEsRe.test(s) || listEnRe.test(s)) return true;
-    // Detect unpunctuated questions/exclamations or longer utterances
-    if (countWords(s) >= 6) return true;
+    if (backtrackRe.test(s)) return true;
+    if (countWords(s) >= 5) return true;
     return false;
   }
 
   function buildPolishPrompt(text, cfg = {}, dictEntries = []) {
-    const mode = MODES.find(m => m.id === cfg.mode) || MODES[0];
-    const instr = cfg.mode === 'custom'
+    const mode = MODES.find((m) => m.id === cfg.mode) || MODES[0];
+    const instr = mode.id === 'custom'
       ? (String(cfg.custom || '').trim() || MODES[0].prompt)
       : mode.prompt;
 
     const terms = (dictEntries || [])
-      .map(d => String(d.to || '').trim())
+      .map((d) => String(d.to || '').trim())
       .filter(Boolean)
       .slice(0, 80)
       .join(', ');
@@ -415,24 +488,30 @@
       ? 'Variante: español neutro latinoamericano natural.'
       : cfg.variant === 'other' || (cfg.lang && cfg.lang !== 'es' && cfg.lang !== 'auto')
         ? `Idioma de salida: ${cfg.lang}. Mantén el idioma original del dictado.`
-        : 'Variante: castellano de España natural (evita calcos del inglés y usa léxico de España cuando corresponda).';
+        : 'Variante: castellano de España natural.';
 
-    const treatLine = cfg.treatment === 'usted'
-      ? 'Tratamiento: usa siempre "usted" si te diriges al lector.'
-      : cfg.treatment === 'tu'
-        ? 'Tratamiento: usa "tú" si te diriges al lector.'
-        : '';
+    const treatLine = mode.id === 'formal'
+      ? 'Tratamiento: usa siempre "usted".'
+      : cfg.treatment === 'usted'
+        ? 'Tratamiento: usa siempre "usted" si te diriges al lector.'
+        : cfg.treatment === 'tu'
+          ? 'Tratamiento: usa "tú" si te diriges al lector.'
+          : '';
 
     const quotesLine = cfg.quotes === 'guillemets'
       ? 'Comillas: usa comillas latinas «» para citas.'
       : 'Comillas: usa comillas rectas "" si hay citas.';
 
     const marksLine = cfg.openingMarks !== false
-      ? 'Usa obligatoriamente los signos de apertura ¿ y ¡ en preguntas y exclamaciones en español.'
+      ? 'Usa los signos de apertura ¿ y ¡ en preguntas y exclamaciones en español.'
       : '';
 
     const decLine = cfg.decimalComma
       ? 'Usa coma decimal en números decimales en español (ej. 3,5), pero nunca alteres versiones (v2.0), rutas ni nombres de archivo.'
+      : '';
+
+    const listRule = (mode.id === 'notes' || mode.id === 'prompt')
+      ? 'Si enumera elementos con números o secuencias ("uno... dos... tres...", "primero... segundo..."), formatéalo como lista clara con un elemento por línea.'
       : '';
 
     const rules = [
@@ -442,8 +521,8 @@
       quotesLine,
       marksLine,
       decLine,
-      'Si el hablante se corrige a mitad de frase ("mejor dicho", "perdón", "no espera", "o mejor", "en realidad", "rectifico", "actually", "scratch that"), conserva únicamente la versión corregida.',
-      'Si enumera elementos con números o secuencias ("uno... dos... tres...", "primero... segundo..."), formatéalo como lista numerada con un elemento por línea.',
+      listRule,
+      'Si el hablante se corrige explícitamente ("mejor dicho", "perdón", "no espera", "en realidad", "rectifico"), conserva solo la versión corregida.',
       'Conserva literalmente los marcadores [[NL]], [[NP]], [[TAB]], las URLs y cualquier texto expandido.',
       `Respeta exactamente la grafía de estos términos del diccionario: ${terms || '(ninguno)'}.`,
       'Devuelve ÚNICAMENTE el texto final listo para pegar, sin preámbulos, sin comillas envolventes ni explicaciones.',
@@ -578,7 +657,7 @@
       trail = m.includes('[[NP]]') ? '\n\n' : '\n';
       return '';
     });
-    const out = cfg.mode === 'raw' ? s : basicCleanup(s, cfg);
+    const out = basicCleanup(s, cfg);
     return {
       text: restoreTokens(out) + trail,
       enter: vc.enter,
@@ -601,8 +680,11 @@
     applyDictionary,
     applySnippets,
     extractCommand,
+    diagnoseCommand,
     parseVoiceCommands,
     removeFillers,
+    collapseRepetitionsAndDangling,
+    finalizeCleanOutput,
     applyDecimalComma,
     ensureSpanishOpeningMarks,
     basicCleanup,

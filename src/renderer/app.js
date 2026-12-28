@@ -381,14 +381,17 @@
   }
 
   function renderModes() {
-    $('#homeChips').innerHTML = nlp.MODES.slice(0, 6).map((m) =>
+    $('#homeChips').innerHTML = nlp.MODES.map((m) =>
       `<button type="button" class="chip" data-mode="${m.id}" aria-pressed="${state.cfg.mode === m.id}">${esc(m.name)}</button>`
     ).join('');
     $('#modesGrid').innerHTML = nlp.MODES.map((m) => `
       <button type="button" class="style-card" data-mode="${m.id}" aria-pressed="${state.cfg.mode === m.id}">
         <span class="style-card-title">${esc(m.name)}${state.cfg.mode === m.id ? '<span class="style-card-active">Activo</span>' : ''}</span>
         <p>${esc(m.desc)}</p>
-        <span class="style-card-ex">${esc(m.sampleOut).replace(/\n+/g, ' / ')}</span>
+        <span class="style-card-ex">
+          <span class="style-card-io"><strong>Dices:</strong> ${esc(m.sampleIn)}</span>
+          <span class="style-card-io"><strong>Resultado:</strong> ${esc(m.sampleOut)}</span>
+        </span>
       </button>
     `).join('');
   }
@@ -655,13 +658,64 @@
     $('#recentSection').hidden = older.length === 0;
     $('#recentList').innerHTML = older.map((h) => entryHtml(h, true)).join('');
 
+    const isGroq = state.cfg.engine === 'groq';
     const quota = core.computeQuotaSummary(state.use);
-    const showQuota = state.cfg.engine === 'groq' && quota.hasUsage;
+    const gl = state.groqLimits || {};
+    const sttSnap = gl.stt;
+    const llmSnap = gl.llm;
+
+    const fmtReq = (s, tag) => {
+      if (!s || s.remainingRequests === null || s.limitRequests === null) return '';
+      return `${tag} ${s.remainingRequests}/${s.limitRequests} req`;
+    };
+    const fmtTok = (s) => {
+      if (!s || s.remainingTokens === null || s.limitTokens === null) return '';
+      return `${s.remainingTokens}/${s.limitTokens} tok`;
+    };
+    const fmtAudio = (s) => {
+      if (!s || s.remainingAudioSeconds === null || s.limitAudioSeconds === null) return '';
+      return `${Math.round(s.remainingAudioSeconds)}/${Math.round(s.limitAudioSeconds)} s`;
+    };
+    const limitParts = [fmtReq(sttSnap, 'Voz'), fmtAudio(sttSnap), fmtReq(llmSnap, 'IA'), fmtTok(llmSnap)].filter(Boolean);
+    const hasLimits = limitParts.length > 0;
+
+    const showQuota = isGroq && (quota.hasUsage || hasLimits);
     $('#quotaBlock').hidden = !showQuota;
     if (showQuota) {
-      $('#uhBar').style.width = `${quota.hourPct}%`;
-      $('#uhTxt').textContent = `${Math.round(quota.hourSecs)} s / 120 min esta hora`;
-      $('#udTxt').textContent = `${Math.round(quota.daySecs)} s / 480 min hoy`;
+      if (hasLimits) {
+        const primary = llmSnap && llmSnap.limitRequests ? llmSnap : sttSnap;
+        const usedPct = primary && primary.limitRequests
+          ? Math.min(100, Math.max(0, ((primary.limitRequests - primary.remainingRequests) / primary.limitRequests) * 100))
+          : quota.hourPct;
+        $('#uhBar').style.width = `${usedPct}%`;
+        $('#uhTxt').textContent = limitParts.join(' · ');
+        const resetTxt = (sttSnap && sttSnap.resetRequests) || (llmSnap && llmSnap.resetRequests) || '';
+        $('#udTxt').textContent = resetTxt
+          ? `Reset ${resetTxt} · ${Math.round(quota.daySecs)} s hoy`
+          : `${Math.round(quota.daySecs)} s dictados hoy`;
+      } else {
+        $('#uhBar').style.width = `${quota.hourPct}%`;
+        $('#uhTxt').textContent = `${Math.round(quota.hourSecs)} s / 120 min esta hora`;
+        $('#udTxt').textContent = `${Math.round(quota.daySecs)} s / 480 min hoy`;
+      }
+    }
+
+    const setPanel = $('#settingsGroqLimits');
+    const setTxt = $('#settingsGroqLimitsTxt');
+    if (setPanel && setTxt) {
+      if (!isGroq) {
+        setPanel.hidden = true;
+      } else if (hasLimits || quota.hasUsage) {
+        const details = [...limitParts];
+        if (llmSnap && llmSnap.resetTokens) details.push(`reset tok ${llmSnap.resetTokens}`);
+        if (sttSnap && sttSnap.resetRequests) details.push(`reset voz ${sttSnap.resetRequests}`);
+        details.push(`${Math.round(quota.daySecs)} s dictados hoy`);
+        setTxt.textContent = `Uso real Groq: ${details.join(' · ')}`;
+        setPanel.hidden = false;
+      } else {
+        setTxt.textContent = 'Sin datos aún: se actualizará tras tu primer dictado con Groq.';
+        setPanel.hidden = false;
+      }
     }
 
     if (editingEntryTs !== null) {
@@ -866,7 +920,7 @@
 
   const TEXT_FIELDS = [
     'engine', 'groqKey', 'groqModel', 'openaiBaseUrl', 'openaiKey', 'openaiModel',
-    'localModelPath', 'localCmd', 'lang', 'variant', 'treatment', 'quotes', 'wake',
+    'lang', 'variant', 'treatment', 'quotes', 'wake',
     'custom', 'llmBaseUrl', 'llmModel', 'hotkeyMode', 'pasteShortcut', 'mic',
   ];
   const CHECK_FIELDS = [
@@ -1146,10 +1200,6 @@
       btn.disabled = false;
       btn.textContent = 'Probar';
     }
-  };
-  $('#pickModelBtn').onclick = async () => {
-    const p = await api.pickModelFile();
-    if (p) { $('#localModelPath').value = p; await savePartial({ cfg: { localModelPath: p } }); }
   };
   $('#btnReprobe').onclick = async () => { caps = await api.probePlatform(); renderProbeBadges(); showToast('Sistema reanalizado.'); };
   $('#btnTestPaste').onclick = () => api.testPasteCountdown();
